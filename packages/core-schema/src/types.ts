@@ -1,0 +1,329 @@
+/**
+ * Domain TypeScript contracts for PROJECT NEXUS (Phase 1–4 schema).
+ */
+
+export const ITEM_TYPES = [
+  'note',
+  'file',
+  'bookmark',
+  'snippet',
+  'task',
+  'notification',
+] as const;
+export type ItemType = (typeof ITEM_TYPES)[number];
+
+export const ITEM_STATUSES = ['inbox', 'active', 'archived'] as const;
+export type ItemStatus = (typeof ITEM_STATUSES)[number];
+
+export const OCR_STATUSES = ['none', 'pending', 'processing', 'done', 'failed'] as const;
+export type OcrStatus = (typeof OCR_STATUSES)[number];
+
+export const CONTEXT_STATUSES = ['active', 'paused', 'archived'] as const;
+export type ContextStatus = (typeof CONTEXT_STATUSES)[number];
+
+export const TAG_ORIGINS = ['user', 'ai', 'rule'] as const;
+export type TagOrigin = (typeof TAG_ORIGINS)[number];
+
+export const EDGE_RELATION_TYPES = [
+  'in_context',
+  'backlink',
+  'references',
+  'derived_from',
+  'duplicate_of',
+] as const;
+export type EdgeRelationType = (typeof EDGE_RELATION_TYPES)[number];
+
+export const JOURNAL_OPS = ['upsert', 'delete'] as const;
+export type JournalOp = (typeof JOURNAL_OPS)[number];
+
+export const AUTOMATION_RUN_STATUSES = [
+  'queued',
+  'running',
+  'succeeded',
+  'failed',
+  'skipped',
+] as const;
+export type AutomationRunStatus = (typeof AUTOMATION_RUN_STATUSES)[number];
+
+export const DEVICE_PLATFORMS = ['android', 'windows', 'macos', 'linux', 'ios'] as const;
+export type DevicePlatform = (typeof DEVICE_PLATFORMS)[number];
+
+export interface Item {
+  id: string;
+  type: ItemType;
+  title: string;
+  body_md: string;
+  extracted_text: string;
+  source_uri: string | null;
+  source_app: string | null;
+  mime_type: string | null;
+  content_hash: string | null;
+  status: ItemStatus;
+  pinned: boolean;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export interface ItemAttachment {
+  id: string;
+  item_id: string;
+  local_path: string | null;
+  saf_uri: string | null;
+  byte_size: number;
+  sha256: string | null;
+  ocr_status: OcrStatus;
+  synced_mask: number;
+  saf_last_modified: number | null;
+  watched_folder_id: string | null;
+  created_at: string;
+}
+
+export interface UpsertItemAttachmentInput {
+  id?: string;
+  item_id: string;
+  local_path?: string | null;
+  saf_uri?: string | null;
+  byte_size?: number;
+  sha256?: string | null;
+  ocr_status?: OcrStatus;
+  synced_mask?: number;
+  saf_last_modified?: number | null;
+  watched_folder_id?: string | null;
+}
+
+export interface WatchedFolder {
+  id: string;
+  tree_uri: string;
+  display_name: string;
+  auto_context_id: string | null;
+  enabled: boolean;
+  file_count: number;
+  last_scanned_at: string | null;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateWatchedFolderInput {
+  id?: string;
+  tree_uri: string;
+  display_name: string;
+  auto_context_id?: string | null;
+  enabled?: boolean;
+}
+
+export interface UpdateWatchedFolderScanStatsInput {
+  file_count: number;
+  last_scanned_at?: string | null;
+  last_error?: string | null;
+}
+
+export interface Context {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  color_token: string;
+  icon: string | null;
+  status: ContextStatus;
+  last_opened_at: string | null;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export interface Tag {
+  id: string;
+  name: string;
+  created_at: string;
+}
+
+export interface ItemTag {
+  item_id: string;
+  tag_id: string;
+  origin: TagOrigin;
+  created_at: string;
+}
+
+export interface Edge {
+  id: string;
+  from_id: string;
+  to_id: string;
+  relation_type: EdgeRelationType;
+  weight: number;
+  created_by: string;
+  created_at: string;
+  deleted_at: string | null;
+}
+
+export interface ItemEmbedding {
+  id: string;
+  item_id: string;
+  chunk_index: number;
+  chunk_text: string;
+  model_id: string;
+  vector_blob: Uint8Array;
+  updated_at: string;
+}
+
+export interface ChangeJournalEntry {
+  seq: number;
+  hlc: string;
+  device_id: string;
+  entity_table: string;
+  entity_id: string;
+  op: JournalOp;
+  payload_json: string;
+  synced_to_peers_json: string;
+  created_at: string;
+}
+
+export interface ActivityLogEntry {
+  id: string;
+  event_type: string;
+  item_id: string | null;
+  context_id: string | null;
+  device_id: string;
+  summary: string;
+  metadata_json: string;
+  created_at: string;
+}
+
+export interface AiMemory {
+  id: string;
+  category: string;
+  content: string;
+  confidence: number;
+  source_item_ids_json: string;
+  pinned: boolean;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export interface Automation {
+  id: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  trigger_type: string;
+  trigger_config_json: string;
+  conditions_json: string;
+  actions_json: string;
+  last_run_at: string | null;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export interface AutomationRun {
+  id: string;
+  automation_id: string;
+  status: AutomationRunStatus;
+  trigger_event_id: string | null;
+  started_at: string;
+  finished_at: string | null;
+  result_json: string;
+  error_message: string | null;
+}
+
+export interface Device {
+  id: string;
+  name: string;
+  platform: DevicePlatform;
+  public_key: string | null;
+  last_seen_at: string | null;
+  last_synced_hlc: string | null;
+  trusted: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MigrationRecord {
+  version: number;
+  name: string;
+  applied_at: string;
+}
+
+export interface CreateItemInput {
+  id?: string;
+  type: ItemType;
+  title: string;
+  body_md?: string;
+  extracted_text?: string;
+  source_uri?: string | null;
+  source_app?: string | null;
+  mime_type?: string | null;
+  content_hash?: string | null;
+  status?: ItemStatus;
+  pinned?: boolean;
+  tags?: string[];
+  tagOrigin?: TagOrigin;
+}
+
+export interface UpdateItemInput {
+  title?: string;
+  body_md?: string;
+  extracted_text?: string;
+  source_uri?: string | null;
+  source_app?: string | null;
+  mime_type?: string | null;
+  content_hash?: string | null;
+  status?: ItemStatus;
+  pinned?: boolean;
+}
+
+export interface ListItemsFilter {
+  type?: ItemType;
+  status?: ItemStatus;
+  contextId?: string;
+  tag?: string;
+  includeDeleted?: boolean;
+  limit?: number;
+  offset?: number;
+}
+
+export interface CreateContextInput {
+  id?: string;
+  name: string;
+  slug: string;
+  description?: string;
+  color_token?: string;
+  icon?: string | null;
+  status?: ContextStatus;
+}
+
+export interface UpdateContextInput {
+  name?: string;
+  slug?: string;
+  description?: string;
+  color_token?: string;
+  icon?: string | null;
+  status?: ContextStatus;
+}
+
+export interface LinkEdgeInput {
+  id?: string;
+  from_id: string;
+  to_id: string;
+  relation_type: EdgeRelationType;
+  weight?: number;
+  created_by?: string;
+}
+
+export interface SearchFilters {
+  type?: ItemType;
+  status?: ItemStatus;
+  contextId?: string;
+  tag?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface SearchResult {
+  item: Item;
+  rank: number;
+  snippet: string;
+  tags: string[];
+}

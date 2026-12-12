@@ -1,0 +1,53 @@
+{
+  "expo": {
+    "name": "NEXUS",
+    "slug": "nexus",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "nexus",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#07080B",
+    "newArchEnabled": true,
+    "android": {
+      "package": "com.nexus.os",
+      "backgroundColor": "#07080B",
+      "edgeToEdgeEnabled": true
+    },
+    "ios": {
+      "bundleIdentifier": "com.nexus.os",
+      "supportsTablet": true
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-sqlite",
+        {
+          "enableFTS": true,
+          "useSQLCipher": true
+        }
+      ],
+      "expo-sharing",
+      "expo-background-task",
+      [
+        "expo-share-intent",
+        {
+          "disableIOS": true,
+          "androidIntentFilters": [
+            "text/*",
+            "image/*",
+            "application/pdf",
+            "*/*"
+          ],
+          "androidMainActivityAttributes": {
+            "android:launchMode": "singleTask"
+          }
+        }
+      ],
+      "./plugins/withNexusAndroidPackaging"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

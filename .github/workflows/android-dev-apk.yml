@@ -1,0 +1,80 @@
+name: Android Dev Client APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'apps/mobile/app.json'
+      - 'apps/mobile/package.json'
+      - 'apps/mobile/modules/**'
+      - 'apps/mobile/plugins/**'
+      - '.github/workflows/android-dev-apk.yml'
+
+concurrency:
+  group: android-dev-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android-dev-apk:
+    name: Build NEXUS Android Dev Client APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Setup Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: 17
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run monorepo typecheck and core tests
+        run: |
+          pnpm typecheck
+          pnpm --filter @nexus/core-schema test
+          pnpm --filter @nexus/core-engine test
+
+      - name: Prebuild Android native project
+        working-directory: apps/mobile
+        run: npx expo prebuild --platform android --clean --non-interactive
+
+      - name: Assemble Android Dev Client Debug APK
+        working-directory: apps/mobile/android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Verify and stage nexus-dev-client.apk
+        run: |
+          APK_PATH="apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -f "$APK_PATH" ]; then
+            echo "ERROR: Expected APK not found at $APK_PATH"
+            exit 1
+          fi
+          cp "$APK_PATH" nexus-dev-client.apk
+          ls -lh nexus-dev-client.apk
+
+      - name: Upload nexus-dev-client.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-dev-client-apk
+          path: nexus-dev-client.apk
+          retention-days: 14
+          if-no-files-found: error

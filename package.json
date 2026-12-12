@@ -1,0 +1,17 @@
+{
+  "name": "project-nexus",
+  "version": "0.1.0",
+  "private": true,
+  "description": "PROJECT NEXUS — Local-first Personal Digital-Life Operating System monorepo",
+  "packageManager": "pnpm@10.34.10",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "test:schema": "pnpm --filter @nexus/core-schema test",
+    "mobile:start": "pnpm --filter @nexus/mobile start",
+    "lint": "pnpm -r lint"
+  }
+}

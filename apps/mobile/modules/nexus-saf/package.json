@@ -1,0 +1,8 @@
+{
+  "name": "nexus-saf",
+  "version": "0.1.0",
+  "description": "Local Android SAF scanner, PDF/text extractor, external opener, and Quick Settings tile for PROJECT NEXUS",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "private": true
+}
