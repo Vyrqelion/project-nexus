@@ -13,5 +13,10 @@
     "test:schema": "pnpm --filter @nexus/core-schema test",
     "mobile:start": "pnpm --filter @nexus/mobile start",
     "lint": "pnpm -r lint"
+  },
+  "pnpm": {
+    "overrides": {
+      "react-native-worklets": "0.13.2"
+    }
   }
 }
