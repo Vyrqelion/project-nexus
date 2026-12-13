@@ -2,7 +2,7 @@
   "name": "project-nexus",
   "version": "0.1.0",
   "private": true,
-  "description": "PROJECT NEXUS — Local-first Personal Digital-Life Operating System monorepo",
+  "description": "PROJECT NEXUS \u2014 Local-first Personal Digital-Life Operating System monorepo",
   "packageManager": "pnpm@10.34.10",
   "engines": {
     "node": ">=22.13.0"
@@ -19,7 +19,8 @@
   },
   "pnpm": {
     "overrides": {
-      "react-native-worklets": "0.13.2"
+      "react-native-worklets": "0.13.2",
+      "react-dom": "19.3.0"
     }
   }
 }
