@@ -39,9 +39,12 @@ export type JournalOp = (typeof JOURNAL_OPS)[number];
 export const AUTOMATION_RUN_STATUSES = [
   'queued',
   'running',
+  'awaiting_approval',
   'succeeded',
   'failed',
   'skipped',
+  'rejected',
+  'undone',
 ] as const;
 export type AutomationRunStatus = (typeof AUTOMATION_RUN_STATUSES)[number];
 

@@ -10,6 +10,7 @@ import {
   maybeRunForegroundDeltaCatchUp,
   registerSafBackgroundTask,
 } from '../src/services/backgroundIndexingTask';
+import { bindMobileAutomationRuntime, runDueMobileSchedules } from '../src/services/automationRuntime';
 import { useNexusStore } from '../src/store/useNexusStore';
 import { theme } from '../src/theme';
 

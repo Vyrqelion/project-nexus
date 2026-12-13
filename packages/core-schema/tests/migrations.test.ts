@@ -76,14 +76,14 @@ describe('SQLite Migrations & Schema Verification', () => {
     expect(ftsRow?.sql.toLowerCase()).toContain('porter unicode61');
   });
 
-  it('upgrades cleanly and idempotently from v2 to v4', async () => {
+  it('upgrades cleanly and idempotently from v2 to v5', async () => {
     const v2 = await runMigrations(driver, [migration0001Initial, migration0002WatchedFolders]);
     expect(v2.currentVersion).toBe(2);
     expect(v2.appliedVersions).toEqual([1, 2]);
 
     const upgraded = await runMigrations(driver, ALL_MIGRATIONS);
-    expect(upgraded.currentVersion).toBe(4);
-    expect(upgraded.appliedVersions).toEqual([3, 4]);
+    expect(upgraded.currentVersion).toBe(5);
+    expect(upgraded.appliedVersions).toEqual([3, 4, 5]);
 
     const rerun = await runMigrations(driver, ALL_MIGRATIONS);
     expect(rerun.appliedVersions).toEqual([]);

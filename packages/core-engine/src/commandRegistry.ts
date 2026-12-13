@@ -106,47 +106,17 @@ export const COMMAND_REGISTRY: readonly NexusCommandDefinition[] = [
     description: 'Pair phone and laptop via QR code or IP:Port + 6-digit PIN',
     keywords: ['pair', 'qr', 'pin', 'connect', 'device', 'lan', 'link'],
   },
+  {
+    id: 'automations',
+    trigger: '/automations',
+    label: 'Automation Rules & Approvals',
+    description: 'Open Automation Rules & Approval Queue',
+    keywords: ['automations', 'rules', 'workflow', 'approvals', 'triggers', 'undo'],
+  },
 ] as const;
 
 /**
  * Filters built-in commands by name/trigger/label/keywords.
  */
 export function matchCommands(query: string): NexusCommandDefinition[] {
-  const normalized = query.trim().replace(/^\/+/, '').toLowerCase();
-  if (!normalized) {
-    return [...COMMAND_REGISTRY];
-  }
-
-  return COMMAND_REGISTRY.filter((cmd) => {
-    const triggerBody = cmd.trigger.slice(1).toLowerCase();
-    return (
-      triggerBody.includes(normalized) ||
-      cmd.id.toLowerCase().includes(normalized) ||
-      cmd.label.toLowerCase().includes(normalized) ||
-      cmd.description.toLowerCase().includes(normalized) ||
-      cmd.keywords.some((kw) => kw.toLowerCase().includes(normalized))
-    );
-  });
-}
-
-export function findCommandByName(name: string): NexusCommandDefinition | null {
-  const normalized = name.trim().replace(/^\/+/, '').toLowerCase();
-  if (!normalized) return null;
-  return (
-    COMMAND_REGISTRY.find(
-      (cmd) =>
-        cmd.id.toLowerCase() === normalized ||
-        cmd.trigger.slice(1).toLowerCase() === normalized,
-    ) ?? null
-  );
-}
-').toLowerCase();
-  if (!normalized) return null;
-  return (
-    COMMAND_REGISTRY.find(
-      (cmd) =>
-        cmd.id.toLowerCase() === normalized ||
-        cmd.trigger.slice(1).toLowerCase() === normalized,
-    ) ?? null
-  );
-}
+  const normalized = query.trim().replace(/^\/+/, '
