@@ -549,7 +549,7 @@ fn refresh_item_fts_sync(conn: &Connection, item_id: &str) -> Result<(), String>
                 .filter_map(Result::ok)
                 .collect();
             conn.execute(
-                "INSERT INTO items_fts (item_id, title, body_md, extracted_text, tag_text)
+                "INSERT INTO items_fts (item_id, title, body_md, extracted_text, tags_flat)
                  VALUES (?1, ?2, ?3, ?4, ?5)",
                 params![item_id, title, body_md, extracted_text, tags.join(" ")],
             )
