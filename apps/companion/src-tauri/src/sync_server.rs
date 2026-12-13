@@ -1184,10 +1184,11 @@ async fn handle_exchange(
                     }
                 );
                 conn.execute(
-                    "INSERT INTO activity_log (id, event_type, summary, metadata_json, created_at)
-                     VALUES (?1, 'sync.completed', ?2, ?3, ?4)",
+                    "INSERT INTO activity_log (id, event_type, device_id, summary, metadata_json, created_at)
+                     VALUES (?1, 'sync.completed', ?2, ?3, ?4, ?5)",
                     params![
                         act_id,
+                        state.device_id,
                         summary,
                         json!({
                             "peerDeviceId": peer.id,
