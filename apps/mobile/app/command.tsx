@@ -277,6 +277,10 @@ export default function CommandModalScreen() {
         router.replace('/pair');
         break;
       }
+      case 'automations': {
+        router.replace('/automations');
+        break;
+      }
       case 'sync': {
         if (!engine) return;
         setToastMessage('Syncing over LAN...');

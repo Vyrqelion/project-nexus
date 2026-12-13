@@ -1,4 +1,4 @@
-import type { ActivityLogEntry, Context, Item } from '@nexus/core-schema';
+import type { ActivityLogEntry, Context, ItemSummary } from '@nexus/core-schema';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import {
@@ -7,7 +7,7 @@ import {
   FolderPlus,
   Inbox,
 } from 'lucide-react-native';
-import { useRef, useState } from 'react';
+import { memo, useRef, useState } from 'react';
 import {
   Pressable,
   RefreshControl,
@@ -45,13 +45,13 @@ import {
   triggerHapticSuccess,
 } from '../../src/utils/formatters';
 
-function InboxTriageRow({
+const InboxTriageRow = memo(function InboxTriageRow({
   item,
   onOpen,
   onAssignContext,
   onArchive,
 }: {
-  item: Item;
+  item: ItemSummary;
   onOpen: () => void;
   onAssignContext: () => void;
   onArchive: () => void;
@@ -100,9 +100,9 @@ function InboxTriageRow({
               {item.title}
             </Text>
           </View>
-          {item.body_md ? (
+          {item.preview_text ? (
             <Text style={styles.inboxPreview} numberOfLines={1}>
-              {item.body_md.replace(/\s+/g, ' ').trim()}
+              {item.preview_text.replace(/\s+/g, ' ').trim()}
             </Text>
           ) : null}
           <Text style={styles.monoMeta}>
@@ -138,6 +138,7 @@ function InboxTriageRow({
     </ReanimatedSwipeable>
   );
 }
+);
 
 export default function NowScreen() {
   const router = useRouter();
@@ -171,7 +172,7 @@ export default function NowScreen() {
   const updateItem = useUpdateItem();
   const linkItemToContext = useLinkItemToContext();
 
-  const [triageTargetItem, setTriageTargetItem] = useState<Item | null>(null);
+  const [triageTargetItem, setTriageTargetItem] = useState<ItemSummary | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   const continueItems = continueQuery.data ?? [];
@@ -199,7 +200,7 @@ export default function NowScreen() {
     setTriageTargetItem(null);
   };
 
-  const handleArchiveItem = async (item: Item) => {
+  const handleArchiveItem = async (item: ItemSummary) => {
     await updateItem.mutateAsync({
       id: item.id,
       data: { status: 'archived' },

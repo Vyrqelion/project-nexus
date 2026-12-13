@@ -4,59 +4,87 @@ import { hkdf } from '@noble/hashes/hkdf.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { z } from 'zod';
 
+const CHUNK_CHARS = 16_384; // 16 KB slice for Hermes-safe String.fromCharCode.apply
+
+/**
+ * Fast, chunked pure-JS UTF-8 encoder (Hermes + WebView2 + Node safe, zero O(n^2) string concat).
+ */
 function utf8Encode(str: string): Uint8Array {
-  const bytes: number[] = [];
-  for (let i = 0; i < str.length; i += 1) {
+  const len = str.length;
+  // Worst-case 3 UTF-8 bytes per UTF-16 code unit
+  const buf = new Uint8Array(len * 3);
+  let pos = 0;
+  for (let i = 0; i < len; i += 1) {
     let code = str.charCodeAt(i);
-    if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
+    if (code < 0x80) {
+      buf[pos++] = code;
+    } else if (code < 0x800) {
+      buf[pos++] = 0xc0 | (code >> 6);
+      buf[pos++] = 0x80 | (code & 0x3f);
+    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < len) {
       const low = str.charCodeAt(i + 1);
       if (low >= 0xdc00 && low <= 0xdfff) {
         code = ((code - 0xd800) << 10) + (low - 0xdc00) + 0x10000;
         i += 1;
+        buf[pos++] = 0xf0 | (code >> 18);
+        buf[pos++] = 0x80 | ((code >> 12) & 0x3f);
+        buf[pos++] = 0x80 | ((code >> 6) & 0x3f);
+        buf[pos++] = 0x80 | (code & 0x3f);
+      } else {
+        buf[pos++] = 0xe0 | (code >> 12);
+        buf[pos++] = 0x80 | ((code >> 6) & 0x3f);
+        buf[pos++] = 0x80 | (code & 0x3f);
       }
-    }
-    if (code < 0x80) {
-      bytes.push(code);
-    } else if (code < 0x800) {
-      bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
-    } else if (code < 0x10000) {
-      bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
     } else {
-      bytes.push(
-        0xf0 | (code >> 18),
-        0x80 | ((code >> 12) & 0x3f),
-        0x80 | ((code >> 6) & 0x3f),
-        0x80 | (code & 0x3f),
-      );
+      buf[pos++] = 0xe0 | (code >> 12);
+      buf[pos++] = 0x80 | ((code >> 6) & 0x3f);
+      buf[pos++] = 0x80 | (code & 0x3f);
     }
   }
-  return new Uint8Array(bytes);
+  return buf.subarray(0, pos);
 }
 
+/**
+ * Fast, chunked pure-JS UTF-8 decoder operating in 16 KB code-unit slices to avoid Hermes GC stalls.
+ */
 function utf8Decode(bytes: Uint8Array): string {
-  let out = '';
+  const chunks: string[] = [];
+  const codeUnits = new Uint16Array(CHUNK_CHARS);
+  let cuLen = 0;
   let i = 0;
-  while (i < bytes.length) {
+  const len = bytes.length;
+
+  const flush = () => {
+    if (cuLen === 0) return;
+    const slice = cuLen === CHUNK_CHARS ? codeUnits : codeUnits.subarray(0, cuLen);
+    chunks.push(String.fromCharCode(...slice));
+    cuLen = 0;
+  };
+
+  while (i < len) {
+    if (cuLen >= CHUNK_CHARS - 2) flush();
     const b0 = bytes[i++]!;
     if (b0 < 0x80) {
-      out += String.fromCharCode(b0);
-    } else if ((b0 & 0xe0) === 0xc0 && i < bytes.length) {
+      codeUnits[cuLen++] = b0;
+    } else if ((b0 & 0xe0) === 0xc0 && i < len) {
       const b1 = bytes[i++]!;
-      out += String.fromCharCode(((b0 & 0x1f) << 6) | (b1 & 0x3f));
-    } else if ((b0 & 0xf0) === 0xe0 && i + 1 < bytes.length) {
+      codeUnits[cuLen++] = ((b0 & 0x1f) << 6) | (b1 & 0x3f);
+    } else if ((b0 & 0xf0) === 0xe0 && i + 1 < len) {
       const b1 = bytes[i++]!;
       const b2 = bytes[i++]!;
-      out += String.fromCharCode(((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f));
-    } else if ((b0 & 0xf8) === 0xf0 && i + 2 < bytes.length) {
+      codeUnits[cuLen++] = ((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f);
+    } else if ((b0 & 0xf8) === 0xf0 && i + 2 < len) {
       const b1 = bytes[i++]!;
       const b2 = bytes[i++]!;
       const b3 = bytes[i++]!;
       const cp = ((b0 & 0x07) << 18) | ((b1 & 0x3f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f);
       const offset = cp - 0x10000;
-      out += String.fromCharCode(0xd800 + (offset >> 10), 0xdc00 + (offset & 0x3ff));
+      codeUnits[cuLen++] = 0xd800 + (offset >> 10);
+      codeUnits[cuLen++] = 0xdc00 + (offset & 0x3ff);
     }
   }
-  return out;
+  flush();
+  return chunks.length === 1 ? chunks[0]! : chunks.join('');
 }
 
 const encoder = { encode: utf8Encode };
@@ -87,42 +115,100 @@ export const EncryptedSyncEnvelopeSchema = z.object({
 
 export type EncryptedSyncEnvelope = z.infer<typeof EncryptedSyncEnvelopeSchema>;
 
-const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-
-/** Pure-JS standard Base64 encoder (Hermes + WebView2 + Node safe, no Buffer dependency). */
-export function bytesToBase64(bytes: Uint8Array): string {
-  let out = '';
-  for (let i = 0; i < bytes.length; i += 3) {
-    const b0 = bytes[i] ?? 0;
-    const b1 = bytes[i + 1] ?? 0;
-    const b2 = bytes[i + 2] ?? 0;
-    const triplet = (b0 << 16) | (b1 << 8) | b2;
-    out += B64_CHARS[(triplet >> 18) & 63];
-    out += B64_CHARS[(triplet >> 12) & 63];
-    out += i + 1 < bytes.length ? B64_CHARS[(triplet >> 6) & 63] : '=';
-    out += i + 2 < bytes.length ? B64_CHARS[triplet & 63] : '=';
-  }
-  return out;
+const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const B64_ENCODE_TABLE = new Uint8Array(64);
+const B64_DECODE_TABLE = new Int16Array(128).fill(-1);
+for (let i = 0; i < 64; i += 1) {
+  const code = B64_ALPHABET.charCodeAt(i);
+  B64_ENCODE_TABLE[i] = code;
+  B64_DECODE_TABLE[code] = i;
 }
 
+const HEX_ALPHABET = new Uint8Array(16);
+for (let i = 0; i < 16; i += 1) {
+  HEX_ALPHABET[i] = '0123456789abcdef'.charCodeAt(i);
+}
+
+/**
+ * Chunked typed-array Base64 encoder (Hermes + WebView2 + Node safe, zero O(n^2) string concat).
+ */
+export function bytesToBase64(bytes: Uint8Array): string {
+  const len = bytes.length;
+  if (len === 0) return '';
+
+  const chunks: string[] = [];
+  // Process 12,288 input bytes -> 16,384 output ASCII bytes per slice
+  const IN_CHUNK = 12_288;
+  const outBuf = new Uint8Array((IN_CHUNK / 3) * 4);
+
+  for (let start = 0; start < len; start += IN_CHUNK) {
+    const end = Math.min(start + IN_CHUNK, len);
+    let outIdx = 0;
+    let i = start;
+    const fullEnd = end - ((end - start) % 3);
+
+    while (i < fullEnd) {
+      const triplet = (bytes[i++]! << 16) | (bytes[i++]! << 8) | bytes[i++]!;
+      outBuf[outIdx++] = B64_ENCODE_TABLE[(triplet >> 18) & 63]!;
+      outBuf[outIdx++] = B64_ENCODE_TABLE[(triplet >> 12) & 63]!;
+      outBuf[outIdx++] = B64_ENCODE_TABLE[(triplet >> 6) & 63]!;
+      outBuf[outIdx++] = B64_ENCODE_TABLE[triplet & 63]!;
+    }
+
+    const rem = end - i;
+    if (rem === 1) {
+      const b0 = bytes[i]!;
+      outBuf[outIdx++] = B64_ENCODE_TABLE[b0 >> 2]!;
+      outBuf[outIdx++] = B64_ENCODE_TABLE[(b0 & 3) << 4]!;
+      outBuf[outIdx++] = 61; // '='
+      outBuf[outIdx++] = 61;
+    } else if (rem === 2) {
+      const b0 = bytes[i]!;
+      const b1 = bytes[i + 1]!;
+      outBuf[outIdx++] = B64_ENCODE_TABLE[b0 >> 2]!;
+      outBuf[outIdx++] = B64_ENCODE_TABLE[((b0 & 3) << 4) | (b1 >> 4)]!;
+      outBuf[outIdx++] = B64_ENCODE_TABLE[(b1 & 15) << 2]!;
+      outBuf[outIdx++] = 61;
+    }
+
+    const slice = outIdx === outBuf.length ? outBuf : outBuf.subarray(0, outIdx);
+    chunks.push(String.fromCharCode(...slice));
+  }
+
+  return chunks.length === 1 ? chunks[0]! : chunks.join('');
+}
+
+/**
+ * Fast O(n) typed-array Base64 decoder using a 128-entry lookup table.
+ */
 export function base64ToBytes(b64: string): Uint8Array {
-  const clean = b64.replace(/[\r\n\s]/g, '');
-  if (clean.length % 4 !== 0) {
+  const hasWhitespace = /[\r\n\s]/.test(b64);
+  const clean = hasWhitespace ? b64.replace(/[\r\n\s]/g, '') : b64;
+  const len = clean.length;
+  if (len === 0) return new Uint8Array(0);
+  if (len % 4 !== 0) {
     throw new Error('Invalid Base64 length');
   }
-  const padding = clean.endsWith('==') ? 2 : clean.endsWith('=') ? 1 : 0;
-  const outLen = (clean.length / 4) * 3 - padding;
+  const padding =
+    clean.charCodeAt(len - 1) === 61 ? (clean.charCodeAt(len - 2) === 61 ? 2 : 1) : 0;
+  const outLen = (len >> 2) * 3 - padding;
   const out = new Uint8Array(outLen);
   let outIdx = 0;
 
-  for (let i = 0; i < clean.length; i += 4) {
-    const c0 = B64_CHARS.indexOf(clean[i]!);
-    const c1 = B64_CHARS.indexOf(clean[i + 1]!);
-    const c2 = clean[i + 2] === '=' ? 0 : B64_CHARS.indexOf(clean[i + 2]!);
-    const c3 = clean[i + 3] === '=' ? 0 : B64_CHARS.indexOf(clean[i + 3]!);
+  for (let i = 0; i < len; i += 4) {
+    const ch0 = clean.charCodeAt(i);
+    const ch1 = clean.charCodeAt(i + 1);
+    const ch2 = clean.charCodeAt(i + 2);
+    const ch3 = clean.charCodeAt(i + 3);
+
+    const c0 = ch0 < 128 ? B64_DECODE_TABLE[ch0]! : -1;
+    const c1 = ch1 < 128 ? B64_DECODE_TABLE[ch1]! : -1;
+    const c2 = ch2 === 61 ? 0 : ch2 < 128 ? B64_DECODE_TABLE[ch2]! : -1;
+    const c3 = ch3 === 61 ? 0 : ch3 < 128 ? B64_DECODE_TABLE[ch3]! : -1;
     if (c0 < 0 || c1 < 0 || c2 < 0 || c3 < 0) {
       throw new Error('Invalid Base64 character');
     }
+
     const triplet = (c0 << 18) | (c1 << 12) | (c2 << 6) | c3;
     if (outIdx < outLen) out[outIdx++] = (triplet >> 16) & 0xff;
     if (outIdx < outLen) out[outIdx++] = (triplet >> 8) & 0xff;
@@ -141,12 +227,28 @@ export function base64UrlToBytes(b64url: string): Uint8Array {
   return base64ToBytes(std + pad);
 }
 
+/**
+ * Chunked typed-array hex encoder (zero O(n^2) string concatenation).
+ */
 export function bytesToHex(bytes: Uint8Array): string {
-  let hex = '';
-  for (let i = 0; i < bytes.length; i += 1) {
-    hex += (bytes[i] ?? 0).toString(16).padStart(2, '0');
+  const len = bytes.length;
+  if (len === 0) return '';
+  const chunks: string[] = [];
+  const IN_CHUNK = 8_192;
+  const outBuf = new Uint8Array(IN_CHUNK * 2);
+
+  for (let start = 0; start < len; start += IN_CHUNK) {
+    const end = Math.min(start + IN_CHUNK, len);
+    let outIdx = 0;
+    for (let i = start; i < end; i += 1) {
+      const b = bytes[i]!;
+      outBuf[outIdx++] = HEX_ALPHABET[b >> 4]!;
+      outBuf[outIdx++] = HEX_ALPHABET[b & 0x0f]!;
+    }
+    const slice = outIdx === outBuf.length ? outBuf : outBuf.subarray(0, outIdx);
+    chunks.push(String.fromCharCode(...slice));
   }
-  return hex;
+  return chunks.length === 1 ? chunks[0]! : chunks.join('');
 }
 
 export function sha256Hex(bytes: Uint8Array): string {

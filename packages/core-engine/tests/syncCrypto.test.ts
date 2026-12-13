@@ -2,7 +2,9 @@ import { randomBytes as nodeRandomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { ed25519, x25519 } from '@noble/curves/ed25519.js';
 import {
+  base64ToBytes,
   bytesToBase64,
+  sha256Hex,
   bytesToHex,
   decryptAndVerifySyncEnvelope,
   deriveSyncAeadKey,
@@ -200,5 +202,44 @@ describe('LAN Sync Crypto & Pairing Protocol', () => {
       nowMs: 1765584000000,
     });
     expect(decrypted.plaintextText).toBe('{"vector":"nexus-phase2b-v1"}');
+  });
+
+  it('round-trips a 1 MB binary buffer through chunked Base64 + AEAD without corruption', () => {
+    const phoneKeys = generateDeviceSyncKeypair(csprng);
+    const laptopKeys = generateDeviceSyncKeypair(csprng);
+    const now = 1765584000000;
+
+    // 1 MB deterministic binary payload
+    const oneMb = new Uint8Array(1024 * 1024);
+    for (let i = 0; i < oneMb.length; i += 1) {
+      oneMb[i] = (i * 31 + 17) & 0xff;
+    }
+    const expectedHash = sha256Hex(oneMb);
+
+    // Direct Base64 chunked round-trip
+    const b64 = bytesToBase64(oneMb);
+    const decoded = base64ToBytes(b64);
+    expect(decoded.length).toBe(oneMb.length);
+    expect(sha256Hex(decoded)).toBe(expectedHash);
+
+    // Full ChaCha20-Poly1305 + Ed25519 envelope round-trip on 1 MB
+    const envelope = encryptSyncEnvelope({
+      senderDeviceId: 'dev_android_a56',
+      myEd25519PrivB64: phoneKeys.ed25519PrivB64,
+      myX25519PrivB64: phoneKeys.x25519PrivB64,
+      peerX25519PubB64: laptopKeys.x25519PubB64,
+      plaintext: oneMb,
+      randomBytes: csprng,
+      timestampMs: now,
+    });
+    const decrypted = decryptAndVerifySyncEnvelope({
+      envelope,
+      myX25519PrivB64: laptopKeys.x25519PrivB64,
+      peerEd25519PubB64: phoneKeys.ed25519PubB64,
+      peerX25519PubB64: phoneKeys.x25519PubB64,
+      nowMs: now,
+    });
+    expect(decrypted.plaintext.length).toBe(oneMb.length);
+    expect(sha256Hex(decrypted.plaintext)).toBe(expectedHash);
   });
 });

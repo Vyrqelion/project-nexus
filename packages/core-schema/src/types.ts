@@ -86,6 +86,23 @@ export interface Item {
   deleted_at: string | null;
 }
 
+/** Lightweight list-row projection that omits multi-KB body_md and extracted_text blobs. */
+export interface ItemSummary {
+  id: string;
+  type: ItemType;
+  title: string;
+  preview_text: string;
+  source_uri: string | null;
+  source_app: string | null;
+  mime_type: string | null;
+  content_hash: string | null;
+  status: ItemStatus;
+  pinned: boolean;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
 export interface ItemAttachment {
   id: string;
   item_id: string;
@@ -276,24 +293,93 @@ export interface Automation {
   description: string;
   enabled: boolean;
   trigger_type: string;
-  trigger_config_json: string;
+  trigger_json: string;
   conditions_json: string;
   actions_json: string;
+  requires_approval: boolean;
   last_run_at: string | null;
+  next_run_at: string | null;
+  run_count: number;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
 }
 
+export interface CreateAutomationInput {
+  id?: string;
+  name: string;
+  description?: string;
+  enabled?: boolean;
+  trigger_type: string;
+  trigger_json: string;
+  conditions_json: string;
+  actions_json: string;
+  requires_approval?: boolean;
+  next_run_at?: string | null;
+}
+
+export interface UpdateAutomationInput {
+  name?: string;
+  description?: string;
+  enabled?: boolean;
+  trigger_type?: string;
+  trigger_json?: string;
+  conditions_json?: string;
+  actions_json?: string;
+  requires_approval?: boolean;
+  next_run_at?: string | null;
+}
+
+export interface ListAutomationsFilter {
+  enabledOnly?: boolean;
+  triggerType?: string;
+  includeDeleted?: boolean;
+  limit?: number;
+}
+
 export interface AutomationRun {
   id: string;
   automation_id: string;
+  automation_name: string;
+  trigger_event_type: string;
   status: AutomationRunStatus;
-  trigger_event_id: string | null;
+  input_json: string;
+  output_json: string;
+  pending_step_index: number | null;
+  pending_actions_json: string;
+  undo_payload_json: string;
+  error_text: string | null;
+  duration_ms: number;
   started_at: string;
   finished_at: string | null;
-  result_json: string;
-  error_message: string | null;
+}
+
+export interface CreateAutomationRunInput {
+  id?: string;
+  automation_id: string;
+  automation_name: string;
+  trigger_event_type: string;
+  status?: AutomationRunStatus;
+  input_json?: string;
+  output_json?: string;
+  pending_step_index?: number | null;
+  pending_actions_json?: string;
+  undo_payload_json?: string;
+  error_text?: string | null;
+  duration_ms?: number;
+  started_at?: string;
+  finished_at?: string | null;
+}
+
+export interface UpdateAutomationRunInput {
+  status?: AutomationRunStatus;
+  output_json?: string;
+  pending_step_index?: number | null;
+  pending_actions_json?: string;
+  undo_payload_json?: string;
+  error_text?: string | null;
+  duration_ms?: number;
+  finished_at?: string | null;
 }
 
 export interface Device {

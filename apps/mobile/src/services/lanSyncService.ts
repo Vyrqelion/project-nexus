@@ -1,17 +1,46 @@
+import { emitMobileAutomationEvent } from './automationRuntime';
 import {
   applyIncomingChanges,
+  bytesToBase64,
   decryptAndVerifySyncEnvelope,
   encryptSyncEnvelope,
+  sha256Hex,
   signPairingProof,
   verifyPairingProof,
   type IncomingSyncChange,
 } from '@nexus/core-engine';
 import type { SyncPeerDevice } from '@nexus/core-schema';
+import * as FileSystem from 'expo-file-system/legacy';
 import type { NexusEngine } from '../db/nexusClient';
 import { getOrCreateMobileSyncKeypair, mobileRandomBytes } from './syncKeyService';
 
 const MOBILE_DEVICE_NAME = 'Galaxy A56 5G';
 const REQUEST_TIMEOUT_MS = 12_000;
+
+/** Auto-sync attachment binaries up to 2 MB; larger files download on-demand from Item Detail. */
+export const AUTO_SYNC_ATTACHMENT_MAX_BYTES = 2 * 1024 * 1024;
+
+export interface SyncPerformanceTelemetry {
+  peerName: string;
+  encryptMs: number;
+  networkMs: number;
+  decryptMs: number;
+  dbMergeMs: number;
+  attachmentMs: number;
+  payloadBytes: number;
+  completedAt: string;
+}
+
+let lastSyncTelemetry: SyncPerformanceTelemetry | null = null;
+
+export function getLastSyncTelemetry(): SyncPerformanceTelemetry | null {
+  return lastSyncTelemetry;
+}
+
+/** Yields control back to the React Native UI / gesture thread between heavy sync phases. */
+function yieldToUi(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
 
 export interface PairDesktopInput {
   ip: string;
@@ -28,6 +57,7 @@ export interface PeerSyncSummary {
   pulledCount: number;
   conflictsCount: number;
   attachmentsTransferred: number;
+  telemetry: SyncPerformanceTelemetry;
 }
 
 async function fetchWithTimeout(
@@ -97,11 +127,17 @@ export async function pairWithDesktop(
     proofB64?: string;
   };
 
-  if (!resp.ok || !data.ok || !data.deviceId || !data.ed25519PubB64 || !data.x25519PubB64 || !data.proofB64) {
+  if (
+    !resp.ok ||
+    !data.ok ||
+    !data.deviceId ||
+    !data.ed25519PubB64 ||
+    !data.x25519PubB64 ||
+    !data.proofB64
+  ) {
     throw new Error(data.error || `Pairing failed (HTTP ${resp.status})`);
   }
 
-  // If paired via QR code, verify the server's public keys match the QR code byte-for-byte
   if (input.expectedEd25519PubB64 && data.ed25519PubB64 !== input.expectedEd25519PubB64) {
     throw new Error('Desktop Ed25519 public key did not match QR code. Aborting pairing.');
   }
@@ -141,7 +177,74 @@ export async function pairWithDesktop(
 }
 
 /**
- * Runs an encrypted bidirectional HLC delta exchange with a single paired Windows peer.
+ * Downloads a single encrypted attachment binary on-demand from a paired desktop peer,
+ * verifies its SHA-256 hash, persists it locally, and updates `item_attachments.local_path`.
+ */
+export async function downloadAttachmentFromPeer(
+  attachmentId: string,
+  sha256Digest: string,
+  engine: NexusEngine,
+  peerOverride?: SyncPeerDevice,
+): Promise<string> {
+  const peers = peerOverride ? [peerOverride] : await engine.repos.devices.listActivePeers();
+  const peer = peers.find(
+    (p) => p.last_seen_ip && p.last_seen_port && p.ed25519_pub_b64 && p.x25519_pub_b64,
+  );
+  if (!peer || !peer.last_seen_ip || !peer.last_seen_port || !peer.ed25519_pub_b64 || !peer.x25519_pub_b64) {
+    throw new Error('No reachable paired desktop device available to download this file.');
+  }
+
+  const keypair = await getOrCreateMobileSyncKeypair();
+  const url = `http://${peer.last_seen_ip}:${peer.last_seen_port}/sync/v1/attachments/${sha256Digest}`;
+  const resp = await fetchWithTimeout(
+    url,
+    {
+      method: 'GET',
+      headers: { 'x-nexus-device-id': engine.deviceId },
+    },
+    30_000,
+  );
+
+  if (!resp.ok) {
+    const errJson = (await resp.json().catch(() => ({}))) as { error?: string };
+    throw new Error(errJson.error || `Attachment download failed (HTTP ${resp.status})`);
+  }
+
+  const respEnvelope = (await resp.json()) as unknown;
+  await yieldToUi();
+
+  const decrypted = decryptAndVerifySyncEnvelope({
+    envelope: respEnvelope,
+    myX25519PrivB64: keypair.x25519PrivB64,
+    peerEd25519PubB64: peer.ed25519_pub_b64,
+    peerX25519PubB64: peer.x25519_pub_b64,
+  });
+
+  const actualHash = sha256Hex(decrypted.plaintext);
+  if (actualHash.toLowerCase() !== sha256Digest.toLowerCase()) {
+    throw new Error('Downloaded attachment failed SHA-256 integrity check.');
+  }
+
+  await yieldToUi();
+
+  const baseDir = `${FileSystem.documentDirectory ?? ''}nexus_attachments/`;
+  await FileSystem.makeDirectoryAsync(baseDir, { intermediates: true });
+  const destPath = `${baseDir}${actualHash.toLowerCase()}`;
+  await FileSystem.writeAsStringAsync(destPath, bytesToBase64(decrypted.plaintext), {
+    encoding: FileSystem.EncodingType.Base64,
+  });
+
+  await engine.driver.run(
+    'UPDATE item_attachments SET local_path = ?, synced_mask = synced_mask | 1 WHERE id = ?',
+    [destPath, attachmentId],
+  );
+
+  return destPath;
+}
+
+/**
+ * Runs an encrypted bidirectional HLC delta exchange with a single paired Windows peer,
+ * yielding between phases to keep the Android UI responsive and recording timing telemetry.
  */
 export async function syncWithPeer(
   peer: SyncPeerDevice,
@@ -154,16 +257,23 @@ export async function syncWithPeer(
     throw new Error(`Missing encryption keys for ${peer.name}. Re-pair device.`);
   }
 
-  const runEntry = await engine.repos.syncRuns.recordStart({ peer_device_id: peer.id, direction: 'bidirectional' });
+  const runEntry = await engine.repos.syncRuns.recordStart({
+    peer_device_id: peer.id,
+    direction: 'bidirectional',
+  });
   const keypair = await getOrCreateMobileSyncKeypair();
 
   try {
+    // Phase 1: Collect outbound journal
     const outbound = await engine.repos.journal.getChangesSince(
       peer.last_sent_hlc,
       peer.id,
       500,
     );
+    await yieldToUi();
 
+    // Phase 2: Serialize & Encrypt
+    const tEncrypt0 = Date.now();
     const requestBody = JSON.stringify({
       peerLastReceivedHlc: peer.last_received_hlc,
       changes: outbound.map((c) => ({
@@ -185,12 +295,17 @@ export async function syncWithPeer(
       plaintext: requestBody,
       randomBytes: mobileRandomBytes,
     });
+    const encryptMs = Date.now() - tEncrypt0;
+    const outboundJson = JSON.stringify(envelope);
+    await yieldToUi();
 
+    // Phase 3: Network Exchange
+    const tNet0 = Date.now();
     const url = `http://${peer.last_seen_ip}:${peer.last_seen_port}/sync/v1/exchange`;
     const resp = await fetchWithTimeout(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(envelope),
+      body: outboundJson,
     });
 
     if (!resp.ok) {
@@ -198,19 +313,29 @@ export async function syncWithPeer(
       throw new Error(errJson.error || `Sync failed (HTTP ${resp.status})`);
     }
 
-    const respEnvelope = (await resp.json()) as unknown;
+    const respText = await resp.text();
+    const networkMs = Date.now() - tNet0;
+    const payloadBytes = outboundJson.length + respText.length;
+    await yieldToUi();
+
+    // Phase 4: Decrypt & Verify
+    const tDecrypt0 = Date.now();
+    const respEnvelope = JSON.parse(respText) as unknown;
     const decrypted = decryptAndVerifySyncEnvelope({
       envelope: respEnvelope,
       myX25519PrivB64: keypair.x25519PrivB64,
       peerEd25519PubB64: peer.ed25519_pub_b64,
       peerX25519PubB64: peer.x25519_pub_b64,
     });
-
     const respPayload = JSON.parse(decrypted.plaintextText) as {
       changes?: IncomingSyncChange[];
     };
     const incomingChanges = respPayload.changes ?? [];
+    const decryptMs = Date.now() - tDecrypt0;
+    await yieldToUi();
 
+    // Phase 5: SQLite Transactional Merge
+    const tDb0 = Date.now();
     const mergeRes = await applyIncomingChanges(
       engine.driver,
       engine.repos,
@@ -228,13 +353,61 @@ export async function syncWithPeer(
       last_received_hlc: newReceivedHlc,
       last_sync_at: new Date().toISOString(),
     });
+    const dbMergeMs = Date.now() - tDb0;
+    await yieldToUi();
+
+    // Phase 6: Smart Auto-Sync Small Attachments (<= 2 MB); larger stay on-demand
+    const tAtt0 = Date.now();
+    let attachmentsTransferred = 0;
+    const pendingSmall = await engine.driver.getAll<{
+      id: string;
+      sha256: string;
+      byte_size: number;
+    }>(
+      `SELECT id, sha256, byte_size
+       FROM item_attachments
+       WHERE sha256 IS NOT NULL
+         AND (local_path IS NULL OR local_path = '')
+         AND byte_size > 0
+         AND byte_size <= ?
+       LIMIT 5`,
+      [AUTO_SYNC_ATTACHMENT_MAX_BYTES],
+    );
+    for (const att of pendingSmall) {
+      try {
+        await downloadAttachmentFromPeer(att.id, att.sha256, engine, peer);
+        attachmentsTransferred += 1;
+        await yieldToUi();
+      } catch {
+        // Non-fatal: file can still be downloaded on-demand from Item Detail
+      }
+    }
+    const attachmentMs = Date.now() - tAtt0;
+
+    const telemetry: SyncPerformanceTelemetry = {
+      peerName: peer.name,
+      encryptMs,
+      networkMs,
+      decryptMs,
+      dbMergeMs,
+      attachmentMs,
+      payloadBytes,
+      completedAt: new Date().toISOString(),
+    };
+    lastSyncTelemetry = telemetry;
 
     await engine.repos.syncRuns.recordFinish(runEntry.id, {
       pushed_count: outbound.length,
       pulled_count: mergeRes.appliedCount,
       conflicts_count: mergeRes.conflictsCount,
-      attachments_transferred: 0,
+      attachments_transferred: attachmentsTransferred,
       status: 'success',
+    });
+
+    emitMobileAutomationEvent({
+      type: 'sync.completed',
+      pulledCount: mergeRes.appliedCount,
+      meta: { origin: 'system', depth: 0 },
     });
 
     return {
@@ -243,7 +416,8 @@ export async function syncWithPeer(
       pushedCount: outbound.length,
       pulledCount: mergeRes.appliedCount,
       conflictsCount: mergeRes.conflictsCount,
-      attachmentsTransferred: 0,
+      attachmentsTransferred,
+      telemetry,
     };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

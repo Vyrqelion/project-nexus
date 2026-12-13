@@ -3,6 +3,7 @@ import type { SyncPeerDevice, SyncRunEntry } from '@nexus/core-schema';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import {
+  Activity,
   AlertTriangle,
   CheckCircle2,
   Laptop,
@@ -16,12 +17,20 @@ import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { nexusQueryKeys } from '../hooks/useNexusData';
 import {
+  getLastSyncTelemetry,
   getOfflinePendingCount,
   syncAllPairedPeers,
+  type SyncPerformanceTelemetry,
 } from '../services/lanSyncService';
 import { useNexusStore } from '../store/useNexusStore';
 import { theme } from '../theme';
 import { formatRelativeTime } from '../utils/formatters';
+
+function formatBytesCompact(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
 
 export function MobileLanSyncCard() {
   const router = useRouter();
@@ -31,6 +40,9 @@ export function MobileLanSyncCard() {
   const [syncing, setSyncing] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [telemetry, setTelemetry] = useState<SyncPerformanceTelemetry | null>(() =>
+    getLastSyncTelemetry(),
+  );
 
   const { data: peers = [] } = useQuery<SyncPeerDevice[]>({
     queryKey: [...nexusQueryKeys.all, 'sync-peers'],
@@ -72,6 +84,7 @@ export function MobileLanSyncCard() {
     setErrorMsg(null);
     try {
       const results = await syncAllPairedPeers(engine);
+      setTelemetry(getLastSyncTelemetry());
       await queryClient.invalidateQueries({ queryKey: nexusQueryKeys.all });
       if (results.length === 0) {
         setStatusMsg('No paired desktop yet. Tap Pair Device to connect.');
@@ -114,7 +127,7 @@ export function MobileLanSyncCard() {
       </View>
 
       <Text style={styles.desc}>
-        Encrypted local Wi-Fi sync with Windows Companion · Android is Primary Source of Truth.
+        Encrypted local Wi-Fi sync with Windows Companion · Android is Primary Source of Truth · Auto-syncs attachments ≤ 2 MB.
       </Text>
 
       <View style={styles.actionRow}>
@@ -150,6 +163,20 @@ export function MobileLanSyncCard() {
 
       {statusMsg && <Text style={styles.successText}>{statusMsg}</Text>}
       {errorMsg && <Text style={styles.errorText}>{errorMsg}</Text>}
+
+      {telemetry && (
+        <View style={styles.telemetryBox}>
+          <View style={styles.titleGroup}>
+            <Activity size={12} color="#818CF8" />
+            <Text style={styles.telemetryTitle}>
+              LAST SYNC TELEMETRY ({formatBytesCompact(telemetry.payloadBytes)})
+            </Text>
+          </View>
+          <Text style={styles.telemetryMono}>
+            encrypt {telemetry.encryptMs}ms · net {telemetry.networkMs}ms · decrypt {telemetry.decryptMs}ms · db {telemetry.dbMergeMs}ms · att {telemetry.attachmentMs}ms
+          </Text>
+        </View>
+      )}
 
       {peers.length === 0 ? (
         <Text style={styles.mutedText}>
@@ -270,6 +297,27 @@ const styles = StyleSheet.create({
   conflictBannerText: { color: '#FBBF24', fontWeight: '600', fontSize: 12.5, flex: 1 },
   successText: { color: '#86EFAC', fontSize: 12.5, lineHeight: 18 },
   errorText: { color: theme.danger, fontSize: 12.5, lineHeight: 18 },
+  telemetryBox: {
+    backgroundColor: theme.bg,
+    borderWidth: 1,
+    borderColor: theme.border,
+    borderRadius: 8,
+    padding: 9,
+    gap: 4,
+  },
+  telemetryTitle: {
+    color: '#A5B4FC',
+    fontFamily: theme.monoFont,
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+  },
+  telemetryMono: {
+    color: theme.textSecondary,
+    fontFamily: theme.monoFont,
+    fontSize: 11,
+    lineHeight: 16,
+  },
   mutedText: { color: theme.textSecondary, fontSize: 12, lineHeight: 17 },
   peerList: { gap: 8 },
   peerRow: {

@@ -1,10 +1,13 @@
 import { computeWikiLinkDiff, extractWikiLinkTargets } from '@nexus/core-engine';
 import type {
   ActivityLogEntry,
+  Automation,
+  AutomationRun,
   Context,
   CreateContextInput,
   CreateItemInput,
   Item,
+  ItemSummary,
   ItemType,
   ListItemsFilter,
   SearchFilters,
@@ -17,6 +20,7 @@ import type {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { NexusEngine } from '../db/nexusClient';
 import { useNexusStore } from '../store/useNexusStore';
+import { emitMobileAutomationEvent } from '../services/automationRuntime';
 import { DIAGNOSTICS_QUERY_KEY } from './useDiagnostics';
 
 export const nexusQueryKeys = {
@@ -52,7 +56,7 @@ export interface ContextWithCount extends Context {
 
 export interface ContextDetailBundle {
   context: Context | null;
-  items: Item[];
+  items: ItemSummary[];
 }
 
 export interface ContinueEntry {
@@ -71,20 +75,23 @@ export interface ItemConnectionsBundle {
   contexts: Context[];
 }
 
-export function useItems(filter: ListItemsFilter = {}) {
+export function useItemSummaries(filter: ListItemsFilter = {}) {
   const engine = useNexusStore((s) => s.engine);
-  return useQuery<Item[]>({
+  return useQuery<ItemSummary[]>({
     queryKey: nexusQueryKeys.items(filter),
-    queryFn: () => requireEngine(engine).repos.items.list(filter),
+    queryFn: () => requireEngine(engine).repos.items.listSummaries(filter),
     enabled: Boolean(engine),
   });
 }
 
+/** Alias to lightweight listSummaries projection so list views never pull multi-KB text blobs. */
+export const useItems = useItemSummaries;
+
 export function useInboxItems() {
   const engine = useNexusStore((s) => s.engine);
-  return useQuery<Item[]>({
+  return useQuery<ItemSummary[]>({
     queryKey: nexusQueryKeys.inbox(),
-    queryFn: () => requireEngine(engine).repos.items.list({ status: 'inbox', limit: 100 }),
+    queryFn: () => requireEngine(engine).repos.items.listSummaries({ status: 'inbox', limit: 100 }),
     enabled: Boolean(engine),
   });
 }
@@ -139,7 +146,7 @@ export function useContextDetail(id: string | undefined) {
       if (!id) return { context: null, items: [] };
       const context = await eng.repos.contexts.getById(id, false);
       if (!context) return { context: null, items: [] };
-      const items = await eng.repos.contexts.getItemsInContext(id, 200);
+      const items = await eng.repos.contexts.getItemSummariesInContext(id, 200);
       return { context, items };
     },
     enabled: Boolean(engine && id),
@@ -173,7 +180,7 @@ export function useContinueItems() {
       const eng = requireEngine(engine);
       const [contexts, items] = await Promise.all([
         eng.repos.contexts.list({ limit: 6 }),
-        eng.repos.items.list({ limit: 6 }),
+        eng.repos.items.listSummaries({ limit: 6 }),
       ]);
 
       const entries: ContinueEntry[] = [];
@@ -268,7 +275,15 @@ export function useCreateItem() {
     mutationFn: async (input: CreateItemInput) => {
       return requireEngine(engine).repos.items.create(input);
     },
-    onSuccess: () => invalidateAllNexusQueries(queryClient),
+    onSuccess: (created) => {
+      invalidateAllNexusQueries(queryClient);
+      emitMobileAutomationEvent({
+        type: 'item.created',
+        itemId: created.id,
+        itemType: created.type,
+        meta: { origin: 'user', depth: 0 },
+      });
+    },
   });
 }
 
@@ -280,7 +295,17 @@ export function useUpdateItem() {
     mutationFn: async ({ id, data }: { id: string; data: UpdateItemInput }) => {
       return requireEngine(engine).repos.items.update(id, data);
     },
-    onSuccess: () => invalidateAllNexusQueries(queryClient),
+    onSuccess: (updated) => {
+      void queryClient.invalidateQueries({ queryKey: nexusQueryKeys.itemDetail(updated.id) });
+      void queryClient.invalidateQueries({ queryKey: ['nexus', 'items'] });
+      void queryClient.invalidateQueries({ queryKey: nexusQueryKeys.continueItems() });
+      emitMobileAutomationEvent({
+        type: 'item.updated',
+        itemId: updated.id,
+        itemType: updated.type,
+        meta: { origin: 'user', depth: 0 },
+      });
+    },
   });
 }
 
@@ -439,5 +464,32 @@ export function useSyncWikiLinks() {
       return diff;
     },
     onSuccess: () => invalidateAllNexusQueries(queryClient),
+  });
+}
+
+export function useAutomations() {
+  const engine = useNexusStore((s) => s.engine);
+  return useQuery<Automation[]>({
+    queryKey: ['nexus', 'automations'],
+    queryFn: () => requireEngine(engine).repos.automations.list({ limit: 200 }),
+    enabled: Boolean(engine),
+  });
+}
+
+export function usePendingAutomationApprovals() {
+  const engine = useNexusStore((s) => s.engine);
+  return useQuery<AutomationRun[]>({
+    queryKey: ['nexus', 'automation-approvals'],
+    queryFn: () => requireEngine(engine).repos.automationRuns.listPendingApprovals(),
+    enabled: Boolean(engine),
+  });
+}
+
+export function useAutomationRuns(limit: number = 50) {
+  const engine = useNexusStore((s) => s.engine);
+  return useQuery<AutomationRun[]>({
+    queryKey: ['nexus', 'automation-runs', limit],
+    queryFn: () => requireEngine(engine).repos.automationRuns.listRecent(limit),
+    enabled: Boolean(engine),
   });
 }

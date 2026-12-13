@@ -7,3 +7,4 @@ export * from './safDeltaPlanner';
 export * from './syncCrypto';
 export * from './syncPairing';
 export * from './syncMergeEngine';
+export * from './automations/index';

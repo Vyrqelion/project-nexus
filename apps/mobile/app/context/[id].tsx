@@ -256,6 +256,10 @@ export default function ContextDetailScreen() {
       </View>
 
       <FlatList
+        removeClippedSubviews
+        initialNumToRender={12}
+        maxToRenderPerBatch={10}
+        windowSize={7}
         data={filteredItems}
         keyExtractor={(item) => item.id}
         contentContainerStyle={[
@@ -376,9 +380,9 @@ export default function ContextDetailScreen() {
               </Text>
               <Text style={styles.itemTime}>{formatRelativeTime(item.updated_at)}</Text>
             </View>
-            {item.body_md ? (
+            {item.preview_text ? (
               <Text style={styles.itemPreview} numberOfLines={2}>
-                {item.body_md.replace(/\s+/g, ' ').trim()}
+                {item.preview_text.replace(/\s+/g, ' ').trim()}
               </Text>
             ) : null}
           </Pressable>

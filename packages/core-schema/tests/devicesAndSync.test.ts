@@ -15,8 +15,8 @@ describe('Schema v4 — DeviceRepository, SyncRunRepository & Peer-Excluded Jour
 
     // Upgrade v3 -> v4
     const v4 = await runMigrations(driver);
-    expect(v4.currentVersion).toBe(4);
-    expect(v4.appliedVersions).toEqual([4]);
+    expect(v4.currentVersion).toBeGreaterThanOrEqual(4);
+    expect(v4.appliedVersions).toContain(4);
 
     const repos = createNexusRepositories(driver, { deviceId: 'android-dev-1' });
     const peer = await repos.devices.upsertPeer({

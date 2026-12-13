@@ -50,6 +50,8 @@ export default function RootLayout() {
     if (status === 'ready' && engine) {
       void registerSafBackgroundTask();
       void maybeRunForegroundDeltaCatchUp(engine);
+      bindMobileAutomationRuntime(engine, queryClient);
+      void runDueMobileSchedules(engine);
     }
   }, [status, engine]);
 
@@ -115,6 +117,10 @@ export default function RootLayout() {
                   presentation: 'modal',
                   animation: 'slide_from_bottom',
                 }}
+              />
+              <Stack.Screen
+                name="automations"
+                options={{ animation: 'slide_from_right' }}
               />
               <Stack.Screen
                 name="item/[id]"

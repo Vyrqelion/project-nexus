@@ -216,6 +216,10 @@ export default function VaultScreen() {
           <FlatList
             data={items}
             keyExtractor={(item) => item.id}
+            removeClippedSubviews
+            initialNumToRender={12}
+            maxToRenderPerBatch={10}
+            windowSize={7}
             contentContainerStyle={[styles.listContent, { paddingBottom: COMMAND_BAR_CLEARANCE + insets.bottom }]}
             ListEmptyComponent={
               <View style={styles.emptyCard}>
@@ -245,9 +249,9 @@ export default function VaultScreen() {
                     {formatRelativeTime(item.updated_at)}
                   </Text>
                 </View>
-                {item.body_md ? (
+                {item.preview_text ? (
                   <Text style={styles.itemPreview} numberOfLines={2}>
-                    {item.body_md.replace(/\s+/g, ' ').trim()}
+                    {item.preview_text.replace(/\s+/g, ' ').trim()}
                   </Text>
                 ) : null}
                 <View style={styles.itemFooter}>

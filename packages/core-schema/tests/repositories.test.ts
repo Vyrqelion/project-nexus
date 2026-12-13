@@ -178,4 +178,35 @@ describe('NEXUS Transactional Repositories', () => {
     expect(await repos.journal.count()).toBe(0);
     expect(await repos.activity.count()).toBe(0);
   });
+
+  it('listSummaries truncates 100,000-char extracted_text to <= 240 chars while getById retains full text', async () => {
+    const hugeExtracted = 'X'.repeat(100_000);
+    const ctx = await repos.contexts.create({ name: 'Large Docs', slug: 'large-docs' });
+    const created = await repos.items.create({
+      type: 'file',
+      title: 'Huge Synced PDF',
+      body_md: '',
+      extracted_text: hugeExtracted,
+      status: 'active',
+    });
+    await repos.edges.link({
+      from_id: created.id,
+      to_id: ctx.id,
+      relation_type: 'in_context',
+    });
+
+    const summaries = await repos.items.listSummaries({ limit: 20 });
+    const found = summaries.find((item) => item.id === created.id);
+    expect(found).toBeDefined();
+    expect(found!.preview_text.length).toBeLessThanOrEqual(240);
+    expect('extracted_text' in (found as unknown as Record<string, unknown>)).toBe(false);
+
+    const ctxSummaries = await repos.contexts.getItemSummariesInContext(ctx.id, 20);
+    const foundInCtx = ctxSummaries.find((item) => item.id === created.id);
+    expect(foundInCtx).toBeDefined();
+    expect(foundInCtx!.preview_text.length).toBeLessThanOrEqual(240);
+
+    const fullItem = await repos.items.getById(created.id);
+    expect(fullItem?.extracted_text.length).toBe(100_000);
+  });
 });

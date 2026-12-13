@@ -2,6 +2,7 @@ import type { NexusSqlDriver, SqlValue } from '../driver';
 import type {
   CreateItemInput,
   Item,
+  ItemSummary,
   ItemAttachment,
   UpsertItemAttachmentInput,
   ListItemsFilter,
@@ -12,7 +13,7 @@ import type {
 import { ulid } from '../ulid';
 import { createItemInputSchema, updateItemInputSchema } from '../validators';
 import type { ActivityRepository } from './activityRepository';
-import { mapItemAttachmentRow, mapItemRow, mapTagRow, refreshItemFts, type RepositoryContext } from './base';
+import { ITEM_SUMMARY_SELECT_COLS, mapItemAttachmentRow, mapItemRow, mapItemSummaryRow, mapTagRow, refreshItemFts, type RepositoryContext } from './base';
 import type { ChangeJournalRepository } from './changeJournalRepository';
 
 function normalizeTagName(tagName: string): string {
@@ -286,6 +287,56 @@ export class ItemRepository {
     params.push(limit, offset);
     const rows = await this.ctx.driver.getAll(sql, params);
     return rows.map(mapItemRow);
+  }
+
+  /**
+   * Lightweight list projection returning <=240 char preview_text instead of full body_md/extracted_text.
+   */
+  async listSummaries(filter: ListItemsFilter = {}): Promise<ItemSummary[]> {
+    const joins: string[] = [];
+    const conditions: string[] = [];
+    const params: SqlValue[] = [];
+
+    if (!filter.includeDeleted) {
+      conditions.push('i.deleted_at IS NULL');
+    }
+    if (filter.type) {
+      conditions.push('i.type = ?');
+      params.push(filter.type);
+    }
+    if (filter.status) {
+      conditions.push('i.status = ?');
+      params.push(filter.status);
+    }
+    if (filter.contextId) {
+      joins.push(
+        `INNER JOIN edges e ON e.from_id = i.id AND e.to_id = ? AND e.relation_type = 'in_context' AND e.deleted_at IS NULL`,
+      );
+      params.push(filter.contextId);
+    }
+    if (filter.tag) {
+      joins.push('INNER JOIN item_tags it ON it.item_id = i.id');
+      joins.push('INNER JOIN tags t ON t.id = it.tag_id');
+      conditions.push('t.name = ?');
+      params.push(normalizeTagName(filter.tag));
+    }
+
+    const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const limit = filter.limit ?? 50;
+    const offset = filter.offset ?? 0;
+
+    const sql = `
+      SELECT DISTINCT ${ITEM_SUMMARY_SELECT_COLS}
+      FROM items i
+      ${joins.join('\n')}
+      ${whereSql}
+      ORDER BY i.pinned DESC, i.updated_at DESC, i.id DESC
+      LIMIT ? OFFSET ?
+    `;
+
+    params.push(limit, offset);
+    const rows = await this.ctx.driver.getAll(sql, params);
+    return rows.map(mapItemSummaryRow);
   }
 
   async findByContentHash(contentHash: string): Promise<Item | null> {

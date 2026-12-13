@@ -1,3 +1,4 @@
+import { emitCompanionAutomationEvent } from './automationRuntime';
 import {
   normalizeExtractedText,
   planSafDelta,
@@ -139,6 +140,12 @@ export async function scanWatchedWindowsFolder(
         watched_folder_id: folder.id,
       });
       addedCount += 1;
+      emitCompanionAutomationEvent({
+        type: 'file.indexed',
+        itemId: createdItem.id,
+        itemType: 'file',
+        meta: { origin: 'system', depth: 0 },
+      });
     }
 
     for (const file of delta.toReindex) {

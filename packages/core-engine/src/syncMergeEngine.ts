@@ -447,6 +447,55 @@ export async function applyIncomingChanges(
           break;
         }
 
+        case 'automations': {
+          const id = asString(payload.id, change.entity_id);
+          const triggerJson = asString(
+            payload.trigger_json ?? payload.trigger_config_json,
+            '{}',
+          );
+          await tx.run(
+            `INSERT INTO automations (
+              id, name, description, enabled, trigger_type, trigger_config_json, trigger_json,
+              conditions_json, actions_json, requires_approval, last_run_at, next_run_at,
+              run_count, created_at, updated_at, deleted_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              name = excluded.name,
+              description = excluded.description,
+              enabled = excluded.enabled,
+              trigger_type = excluded.trigger_type,
+              trigger_config_json = excluded.trigger_config_json,
+              trigger_json = excluded.trigger_json,
+              conditions_json = excluded.conditions_json,
+              actions_json = excluded.actions_json,
+              requires_approval = excluded.requires_approval,
+              next_run_at = excluded.next_run_at,
+              updated_at = excluded.updated_at,
+              deleted_at = excluded.deleted_at`,
+            [
+              id,
+              asString(payload.name, 'Synced Rule'),
+              asString(payload.description, ''),
+              asIntBool(payload.enabled),
+              asString(payload.trigger_type, 'manual.command'),
+              triggerJson,
+              triggerJson,
+              asString(payload.conditions_json, '{"match":"all","rules":[]}'),
+              asString(payload.actions_json, '[]'),
+              asIntBool(payload.requires_approval),
+              asNullableString(payload.last_run_at),
+              asNullableString(payload.next_run_at),
+              asNumber(payload.run_count, 0),
+              asString(payload.created_at, now),
+              asString(payload.updated_at, now),
+              change.op === 'delete'
+                ? asNullableString(payload.deleted_at) ?? now
+                : asNullableString(payload.deleted_at),
+            ],
+          );
+          break;
+        }
+
         default:
           skippedCount += 1;
           continue;

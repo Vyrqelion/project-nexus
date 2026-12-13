@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import {
@@ -7,11 +8,17 @@ import {
   Search,
   Settings,
   ShieldAlert,
+  Zap,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { BROWSER_PREVIEW_NOTICE, isTauriRuntime } from './db/browserFallbackDriver';
 import { useCompanionStore } from './db/bootstrap';
-import { useCrossWindowSync } from './hooks/useCompanionData';
+import { useCrossWindowSync, usePendingAutomationApprovals } from './hooks/useCompanionData';
+import {
+  bindCompanionAutomationRuntime,
+  runDueCompanionSchedules,
+} from './services/automationRuntime';
+import { AutomationsView } from './views/AutomationsView';
 import { ContextHubView } from './views/ContextHubView';
 import { ItemEditorView } from './views/ItemEditorView';
 import { MemoryView } from './views/MemoryView';
@@ -23,17 +30,28 @@ type ActiveRoute =
   | { view: 'now' }
   | { view: 'vault' }
   | { view: 'memory' }
+  | { view: 'automations' }
   | { view: 'system' }
   | { view: 'context'; contextId: string }
   | { view: 'item'; itemId: string };
 
 export function App() {
   const status = useCompanionStore((s) => s.status);
+  const engine = useCompanionStore((s) => s.engine);
+  const queryClient = useQueryClient();
+  const { data: pendingApprovals = [] } = usePendingAutomationApprovals();
   const error = useCompanionStore((s) => s.error);
   const bootstrap = useCompanionStore((s) => s.bootstrap);
   const [route, setRoute] = useState<ActiveRoute>({ view: 'now' });
 
   useCrossWindowSync();
+
+  useEffect(() => {
+    if (status === 'ready' && engine) {
+      bindCompanionAutomationRuntime(engine, queryClient);
+      void runDueCompanionSchedules(engine);
+    }
+  }, [status, engine, queryClient]);
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
@@ -50,6 +68,8 @@ export function App() {
           setRoute({ view: 'vault' });
         } else if (p.view === 'memory') {
           setRoute({ view: 'memory' });
+        } else if (p.view === 'automations') {
+          setRoute({ view: 'automations' });
         } else if (p.view === 'system') {
           setRoute({ view: 'system' });
         } else {
@@ -64,10 +84,11 @@ export function App() {
     };
   }, []);
 
-  const navItems: { id: 'now' | 'vault' | 'memory' | 'system'; label: string; icon: React.ReactNode }[] = [
+  const navItems: { id: 'now' | 'vault' | 'memory' | 'automations' | 'system'; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'now', label: 'Now', icon: <Home size={16} /> },
     { id: 'vault', label: 'Vault', icon: <FolderKanban size={16} /> },
     { id: 'memory', label: 'Memory', icon: <Brain size={16} /> },
+    { id: 'automations', label: 'Automations', icon: <Zap size={16} />, badge: pendingApprovals.length },
     { id: 'system', label: 'System', icon: <Settings size={16} /> },
   ];
 
@@ -133,7 +154,21 @@ export function App() {
                 }}
               >
                 {item.icon}
-                {item.label}
+                <span style={{ flex: 1 }}>{item.label}</span>
+                {item.badge != null && item.badge > 0 && (
+                  <span
+                    style={{
+                      fontSize: 10.5,
+                      fontWeight: 700,
+                      padding: '1px 6px',
+                      borderRadius: 999,
+                      background: 'rgba(245, 158, 11, 0.2)',
+                      color: '#fcd34d',
+                    }}
+                  >
+                    {item.badge}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -222,6 +257,7 @@ export function App() {
               />
             )}
             {route.view === 'memory' && <MemoryView />}
+            {route.view === 'automations' && <AutomationsView />}
             {route.view === 'system' && <SystemView />}
           </>
         )}

@@ -15,6 +15,9 @@ export const COMPANION_KEYS = {
   audit: () => ['companion', 'ai-audit'] as const,
   folders: () => ['companion', 'watched-folders'] as const,
   stats: () => ['companion', 'stats'] as const,
+  automations: () => ['companion', 'automations'] as const,
+  automationApprovals: () => ['companion', 'automation-approvals'] as const,
+  automationRuns: (limit: number) => ['companion', 'automation-runs', limit] as const,
 };
 
 /** Subscribes to cross-window `nexus://data-changed` Tauri events and invalidates React Query cache. */
@@ -118,5 +121,32 @@ export function useSystemStats() {
         diagnostics,
       };
     },
+  });
+}
+
+export function useAutomations() {
+  const engine = useCompanionStore((s) => s.engine);
+  return useQuery({
+    queryKey: COMPANION_KEYS.automations(),
+    enabled: Boolean(engine),
+    queryFn: async () => engine!.repos.automations.list({ limit: 200 }),
+  });
+}
+
+export function usePendingAutomationApprovals() {
+  const engine = useCompanionStore((s) => s.engine);
+  return useQuery({
+    queryKey: COMPANION_KEYS.automationApprovals(),
+    enabled: Boolean(engine),
+    queryFn: async () => engine!.repos.automationRuns.listPendingApprovals(),
+  });
+}
+
+export function useAutomationRuns(limit = 60) {
+  const engine = useCompanionStore((s) => s.engine);
+  return useQuery({
+    queryKey: COMPANION_KEYS.automationRuns(limit),
+    enabled: Boolean(engine),
+    queryFn: async () => engine!.repos.automationRuns.listRecent(limit),
   });
 }

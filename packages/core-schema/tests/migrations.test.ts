@@ -19,16 +19,16 @@ describe('SQLite Migrations & Schema Verification', () => {
     driver.close();
   });
 
-  it('applies all migrations (v1..v4), creates all 17 tables + items_fts, and is idempotent', async () => {
+  it('applies all migrations (v1..v5), creates all 17 tables + items_fts, and is idempotent', async () => {
     const first = await runMigrations(driver);
-    expect(first.currentVersion).toBe(4);
-    expect(first.appliedVersions).toEqual([1, 2, 3, 4]);
+    expect(first.currentVersion).toBe(5);
+    expect(first.appliedVersions).toEqual([1, 2, 3, 4, 5]);
 
     // Second run must be a no-op
     const second = await runMigrations(driver);
-    expect(second.currentVersion).toBe(4);
+    expect(second.currentVersion).toBe(5);
     expect(second.appliedVersions).toEqual([]);
-    expect(await getCurrentSchemaVersion(driver)).toBe(4);
+    expect(await getCurrentSchemaVersion(driver)).toBe(5);
 
     // Foreign keys pragma must be ON
     const fkRow = await driver.getFirst<{ foreign_keys: number }>('PRAGMA foreign_keys');

@@ -10,7 +10,8 @@ export type BuiltInCommandId =
   | 'memory'
   | 'ai'
   | 'sync'
-  | 'pair';
+  | 'pair'
+  | 'automations';
 
 export interface NexusCommandDefinition {
   id: BuiltInCommandId;
@@ -130,6 +131,16 @@ export function matchCommands(query: string): NexusCommandDefinition[] {
 
 export function findCommandByName(name: string): NexusCommandDefinition | null {
   const normalized = name.trim().replace(/^\/+/, '').toLowerCase();
+  if (!normalized) return null;
+  return (
+    COMMAND_REGISTRY.find(
+      (cmd) =>
+        cmd.id.toLowerCase() === normalized ||
+        cmd.trigger.slice(1).toLowerCase() === normalized,
+    ) ?? null
+  );
+}
+').toLowerCase();
   if (!normalized) return null;
   return (
     COMMAND_REGISTRY.find(

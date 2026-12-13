@@ -2,6 +2,8 @@ import type { NexusSqlDriver } from '../driver';
 import { HlcClock } from '../hlc';
 import { ActivityRepository, type RecordActivityInput } from './activityRepository';
 import { AiAuditRepository } from './aiAuditRepository';
+import { AutomationRepository } from './automationRepository';
+import { AutomationRunRepository } from './automationRunRepository';
 import { refreshItemFts, type RepositoryContext } from './base';
 import {
   ChangeJournalRepository,
@@ -19,6 +21,8 @@ import { WatchedFolderRepository } from './watchedFolderRepository';
 export {
   ActivityRepository,
   AiAuditRepository,
+  AutomationRepository,
+  AutomationRunRepository,
   ChangeJournalRepository,
   ContextRepository,
   DeviceRepository,
@@ -52,6 +56,8 @@ export interface NexusRepositories {
   aiAudit: AiAuditRepository;
   devices: DeviceRepository;
   syncRuns: SyncRunRepository;
+  automations: AutomationRepository;
+  automationRuns: AutomationRunRepository;
   clock: HlcClock;
   deviceId: string;
 }
@@ -61,9 +67,6 @@ export interface CreateRepositoriesOptions {
   clock?: HlcClock;
 }
 
-/**
- * Instantiates all NEXUS repositories sharing a single driver, deviceId, and HLC clock.
- */
 export function createNexusRepositories(
   driver: NexusSqlDriver,
   options: CreateRepositoriesOptions,
@@ -86,6 +89,8 @@ export function createNexusRepositories(
   const aiAudit = new AiAuditRepository(ctx);
   const devices = new DeviceRepository(ctx);
   const syncRuns = new SyncRunRepository(ctx);
+  const automations = new AutomationRepository(ctx, journal, activity);
+  const automationRuns = new AutomationRunRepository(ctx);
 
   return {
     items,
@@ -99,6 +104,8 @@ export function createNexusRepositories(
     aiAudit,
     devices,
     syncRuns,
+    automations,
+    automationRuns,
     clock,
     deviceId: options.deviceId,
   };

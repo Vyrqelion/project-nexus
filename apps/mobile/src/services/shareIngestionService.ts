@@ -1,3 +1,4 @@
+import { emitMobileAutomationEvent } from './automationRuntime';
 import {
   normalizeSharePayload,
   sanitizeFileName,
@@ -258,6 +259,12 @@ export async function commitShareDrafts(
     }
 
     createdItems.push(created);
+    emitMobileAutomationEvent({
+      type: 'share.received',
+      itemId: created.id,
+      itemType: created.type,
+      meta: { origin: 'user', depth: 0 },
+    });
   }
 
   return createdItems;

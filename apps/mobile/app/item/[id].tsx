@@ -19,6 +19,7 @@ import {
   Sparkles,
   Square,
   AlertTriangle,
+  Download,
   ExternalLink,
   FileText,
   Trash2,
@@ -58,6 +59,7 @@ import {
   useUpdateItem,
 } from '../../src/hooks/useNexusData';
 import { executeProposedAction, runExtractTasksAndTags, runSummarizeItem } from '../../src/services/aiRuntimeService';
+import { downloadAttachmentFromPeer } from '../../src/services/lanSyncService';
 import { useNexusStore } from '../../src/store/useNexusStore';
 import { colors, fonts, radii, spacing } from '../../src/theme/tokens';
 import {
@@ -184,6 +186,9 @@ export default function ItemDetailScreen() {
   const primaryAttachment = attachments[0] ?? null;
   const duplicateEdges = fileMetaQuery.data?.duplicateEdges ?? [];
   const [extractedPreviewOpen, setExtractedPreviewOpen] = useState(false);
+  const [extractedCharLimit, setExtractedCharLimit] = useState(4000);
+  const [downloadingAttachment, setDownloadingAttachment] = useState(false);
+  const [downloadMsg, setDownloadMsg] = useState<string | null>(null);
 
   const updateItem = useUpdateItem();
   const deleteItem = useDeleteItem();
@@ -265,9 +270,10 @@ export default function ItemDetailScreen() {
     if (timerRef.current) {
       clearTimeout(timerRef.current);
     }
+    const delayMs = bodyRef.current.length > 20_000 ? 1200 : 600;
     timerRef.current = setTimeout(() => {
       void flushSave();
-    }, 600);
+    }, delayMs);
   }, [flushSave]);
 
   // Flush pending edits on unmount so nothing is lost on navigation
@@ -294,11 +300,19 @@ export default function ItemDetailScreen() {
     scheduleAutosave();
   };
 
-  // Detect live `[[` wiki-link autocomplete trigger
-  const wikiTrigger = useMemo(
-    () => (mode === 'edit' ? detectOpenWikiTrigger(bodyMd) : null),
-    [mode, bodyMd],
-  );
+  // Debounced `[[` wiki-link autocomplete trigger (>= 800ms on >20k char notes)
+  const [wikiTrigger, setWikiTrigger] = useState<ActiveWikiTrigger | null>(null);
+  useEffect(() => {
+    if (mode !== 'edit') {
+      setWikiTrigger(null);
+      return;
+    }
+    const delayMs = bodyMd.length > 20_000 ? 850 : 220;
+    const t = setTimeout(() => {
+      setWikiTrigger(detectOpenWikiTrigger(bodyMd));
+    }, delayMs);
+    return () => clearTimeout(t);
+  }, [mode, bodyMd]);
 
   const wikiSuggestions = useMemo(() => {
     if (!wikiTrigger) return [];
@@ -824,6 +838,54 @@ export default function ItemDetailScreen() {
               </Pressable>
             ) : null}
 
+            {primaryAttachment && primaryAttachment.sha256 && !primaryAttachment.local_path && !item.source_uri ? (
+              <View style={{ gap: 6 }}>
+                <Pressable
+                  style={styles.openFileBtn}
+                  disabled={downloadingAttachment}
+                  onPress={() => {
+                    if (!engine || !primaryAttachment.sha256) return;
+                    setDownloadingAttachment(true);
+                    setDownloadMsg(null);
+                    void downloadAttachmentFromPeer(
+                      primaryAttachment.id,
+                      primaryAttachment.sha256,
+                      engine,
+                    )
+                      .then(async () => {
+                        await queryClient.invalidateQueries({
+                          queryKey: ['nexus', 'item-file-meta', id ?? ''],
+                        });
+                        triggerHapticSuccess();
+                        setDownloadMsg('Downloaded and verified (SHA-256).');
+                      })
+                      .catch((err) => {
+                        setDownloadMsg(err instanceof Error ? err.message : 'Download failed');
+                      })
+                      .finally(() => setDownloadingAttachment(false));
+                  }}
+                >
+                  {downloadingAttachment ? (
+                    <ActivityIndicator size="small" color={colors.textPrimary} />
+                  ) : (
+                    <Download size={14} color={colors.textPrimary} />
+                  )}
+                  <Text style={styles.openFileBtnText}>
+                    {downloadingAttachment
+                      ? 'Downloading from Laptop...'
+                      : `Download File from Laptop (${
+                          primaryAttachment.byte_size >= 1024 * 1024
+                            ? `${(primaryAttachment.byte_size / (1024 * 1024)).toFixed(1)} MB`
+                            : `${Math.max(1, Math.round(primaryAttachment.byte_size / 1024))} KB`
+                        })`}
+                  </Text>
+                </Pressable>
+                {downloadMsg ? (
+                  <Text style={{ color: colors.textSecondary, fontSize: 12 }}>{downloadMsg}</Text>
+                ) : null}
+              </View>
+            ) : null}
+
             {item.extracted_text.trim().length > 0 ? (
               <View style={styles.extractedWrap}>
                 <Pressable
@@ -831,7 +893,7 @@ export default function ItemDetailScreen() {
                   onPress={() => setExtractedPreviewOpen((v) => !v)}
                 >
                   <Text style={styles.extractedToggleText}>
-                    EXTRACTED SEARCHABLE TEXT ({item.extracted_text.length.toLocaleString()} chars)
+                    EXTRACTED TEXT ({Math.min(extractedCharLimit, item.extracted_text.length).toLocaleString()} / {item.extracted_text.length.toLocaleString()} chars)
                   </Text>
                   {extractedPreviewOpen ? (
                     <ChevronUp size={14} color={colors.textSecondary} />
@@ -840,10 +902,30 @@ export default function ItemDetailScreen() {
                   )}
                 </Pressable>
                 {extractedPreviewOpen ? (
-                  <Text style={styles.extractedText}>
-                    {item.extracted_text.slice(0, 4000)}
-                    {item.extracted_text.length > 4000 ? '\n… (truncated preview)' : ''}
-                  </Text>
+                  <View style={{ gap: 8 }}>
+                    <Text style={styles.extractedText}>
+                      {item.extracted_text.slice(0, extractedCharLimit)}
+                      {item.extracted_text.length > extractedCharLimit ? '\n…' : ''}
+                    </Text>
+                    <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+                      {item.extracted_text.length > extractedCharLimit ? (
+                        <Pressable
+                          style={styles.metaBtn}
+                          onPress={() => setExtractedCharLimit((c) => c + 8000)}
+                        >
+                          <Text style={styles.metaBtnText}>Load next 8,000 chars</Text>
+                        </Pressable>
+                      ) : null}
+                      {extractedCharLimit > 4000 ? (
+                        <Pressable
+                          style={styles.metaBtn}
+                          onPress={() => setExtractedCharLimit(4000)}
+                        >
+                          <Text style={styles.metaBtnText}>Show summary (4,000)</Text>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  </View>
                 ) : null}
               </View>
             ) : null}

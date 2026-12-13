@@ -254,6 +254,9 @@ export function CommandOverlay() {
         case 'memory':
           await navigateMain({ view: 'memory' });
           break;
+        case 'automations':
+          await navigateMain({ view: 'automations' });
+          break;
         case 'ai':
         case 'diagnostics':
         case 'export':

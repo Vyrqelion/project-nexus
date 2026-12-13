@@ -1,3 +1,4 @@
+import { emitMobileAutomationEvent } from './automationRuntime';
 import {
   normalizeExtractedText,
   planSafDelta,
@@ -198,6 +199,12 @@ export async function scanSingleWatchedFolder(
           await engine.repos.edges.link({ from_id: created.id, to_id: folder.auto_context_id, relation_type: 'in_context', created_by: 'rule' });
         }
         inserted += 1;
+        emitMobileAutomationEvent({
+          type: 'file.indexed',
+          itemId: created.id,
+          itemType: 'file',
+          meta: { origin: 'system', depth: 0 },
+        });
       } else {
         const existingRec = existingMap.get(work.file.uri);
         const existingItem = existingRec

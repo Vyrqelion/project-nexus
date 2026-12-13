@@ -4,12 +4,13 @@ import type {
   ContextStatus,
   CreateContextInput,
   Item,
+  ItemSummary,
   UpdateContextInput,
 } from '../types';
 import { ulid } from '../ulid';
 import { createContextInputSchema, updateContextInputSchema } from '../validators';
 import type { ActivityRepository } from './activityRepository';
-import { mapContextRow, mapItemRow, type RepositoryContext } from './base';
+import { ITEM_SUMMARY_SELECT_COLS, mapContextRow, mapItemRow, mapItemSummaryRow, type RepositoryContext } from './base';
 import type { ChangeJournalRepository } from './changeJournalRepository';
 
 export interface ListContextsFilter {
@@ -300,6 +301,27 @@ export class ContextRepository {
       [contextId, limit, offset],
     );
     return rows.map(mapItemRow);
+  }
+
+  async getItemSummariesInContext(
+    contextId: string,
+    limit: number = 100,
+    offset: number = 0,
+  ): Promise<ItemSummary[]> {
+    const rows = await this.ctx.driver.getAll(
+      `SELECT ${ITEM_SUMMARY_SELECT_COLS}
+       FROM items i
+       INNER JOIN edges e
+         ON e.from_id = i.id
+        AND e.to_id = ?
+        AND e.relation_type = 'in_context'
+        AND e.deleted_at IS NULL
+       WHERE i.deleted_at IS NULL
+       ORDER BY i.pinned DESC, i.updated_at DESC
+       LIMIT ? OFFSET ?`,
+      [contextId, limit, offset],
+    );
+    return rows.map(mapItemSummaryRow);
   }
 
   async getItemCounts(): Promise<Record<string, number>> {

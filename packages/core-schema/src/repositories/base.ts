@@ -13,6 +13,7 @@ import type {
   Edge,
   EdgeRelationType,
   Item,
+  ItemSummary,
   ItemAttachment,
   ItemStatus,
   ItemType,
@@ -28,6 +29,31 @@ export interface RepositoryContext {
   driver: NexusSqlDriver;
   deviceId: string;
   clock: HlcClock;
+}
+
+export const ITEM_SUMMARY_SELECT_COLS = `
+  i.id, i.type, i.title,
+  SUBSTR(COALESCE(NULLIF(i.body_md, ''), i.extracted_text, ''), 1, 240) AS preview_text,
+  i.source_uri, i.source_app, i.mime_type, i.content_hash,
+  i.status, i.pinned, i.created_at, i.updated_at, i.deleted_at
+`.trim();
+
+export function mapItemSummaryRow(row: SqlRow): ItemSummary {
+  return {
+    id: String(row.id),
+    type: String(row.type) as ItemType,
+    title: String(row.title),
+    preview_text: String(row.preview_text ?? '').slice(0, 240),
+    source_uri: row.source_uri == null ? null : String(row.source_uri),
+    source_app: row.source_app == null ? null : String(row.source_app),
+    mime_type: row.mime_type == null ? null : String(row.mime_type),
+    content_hash: row.content_hash == null ? null : String(row.content_hash),
+    status: String(row.status) as ItemStatus,
+    pinned: Boolean(Number(row.pinned)),
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at),
+    deleted_at: row.deleted_at == null ? null : String(row.deleted_at),
+  };
 }
 
 export function mapItemRow(row: SqlRow): Item {
