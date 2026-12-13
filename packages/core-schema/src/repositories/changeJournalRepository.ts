@@ -8,6 +8,7 @@ export interface AppendJournalInput {
   op: JournalOp;
   payload: unknown;
   hlc?: string;
+  device_id?: string;
 }
 
 export class ChangeJournalRepository {
@@ -18,8 +19,10 @@ export class ChangeJournalRepository {
     tx: NexusSqlDriver = this.ctx.driver,
   ): Promise<ChangeJournalEntry> {
     const hlcStamp = input.hlc ?? this.ctx.clock.tick();
+    const deviceId = input.device_id ?? this.ctx.deviceId;
     const now = new Date().toISOString();
-    const payloadJson = JSON.stringify(input.payload);
+    const payloadJson =
+      typeof input.payload === 'string' ? input.payload : JSON.stringify(input.payload);
 
     const result = await tx.run(
       `INSERT INTO change_journal (
@@ -27,7 +30,7 @@ export class ChangeJournalRepository {
       ) VALUES (?, ?, ?, ?, ?, ?, '[]', ?)`,
       [
         hlcStamp,
-        this.ctx.deviceId,
+        deviceId,
         input.entity_table,
         input.entity_id,
         input.op,
@@ -48,22 +51,105 @@ export class ChangeJournalRepository {
     return mapChangeJournalRow(row);
   }
 
+  async hasEntry(
+    hlc: string,
+    deviceId: string,
+    entityId: string,
+    tx: NexusSqlDriver = this.ctx.driver,
+  ): Promise<boolean> {
+    const row = await tx.getFirst<{ count: number }>(
+      `SELECT COUNT(*) AS count FROM change_journal
+       WHERE hlc = ? AND device_id = ? AND entity_id = ?`,
+      [hlc, deviceId, entityId],
+    );
+    return Number(row?.count ?? 0) > 0;
+  }
+
   async getSinceHlc(
     sinceHlc: string | null,
     limit: number = 500,
     tx: NexusSqlDriver = this.ctx.driver,
   ): Promise<ChangeJournalEntry[]> {
-    const rows = sinceHlc
-      ? await tx.getAll(
-          'SELECT * FROM change_journal WHERE hlc > ? ORDER BY hlc ASC, seq ASC LIMIT ?',
-          [sinceHlc, limit],
-        )
-      : await tx.getAll(
-          'SELECT * FROM change_journal ORDER BY hlc ASC, seq ASC LIMIT ?',
-          [limit],
-        );
+    return this.getChangesSince(sinceHlc, undefined, limit, tx);
+  }
 
+  /**
+   * Returns journal entries strictly newer than `sinceHlc`, optionally excluding changes
+   * originally authored by `excludeDeviceId` so peers never echo each other's changes.
+   */
+  async getChangesSince(
+    sinceHlc: string | null,
+    excludeDeviceId?: string,
+    limit: number = 500,
+    tx: NexusSqlDriver = this.ctx.driver,
+  ): Promise<ChangeJournalEntry[]> {
+    const conditions: string[] = [];
+    const params: (string | number)[] = [];
+
+    if (sinceHlc) {
+      conditions.push('hlc > ?');
+      params.push(sinceHlc);
+    }
+    if (excludeDeviceId) {
+      conditions.push('device_id != ?');
+      params.push(excludeDeviceId);
+    }
+
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    params.push(limit);
+
+    const rows = await tx.getAll(
+      `SELECT * FROM change_journal ${whereClause} ORDER BY hlc ASC, seq ASC LIMIT ?`,
+      params,
+    );
     return rows.map(mapChangeJournalRow);
+  }
+
+  async countChangesSince(
+    sinceHlc: string | null,
+    excludeDeviceId?: string,
+    tx: NexusSqlDriver = this.ctx.driver,
+  ): Promise<number> {
+    const conditions: string[] = [];
+    const params: string[] = [];
+
+    if (sinceHlc) {
+      conditions.push('hlc > ?');
+      params.push(sinceHlc);
+    }
+    if (excludeDeviceId) {
+      conditions.push('device_id != ?');
+      params.push(excludeDeviceId);
+    }
+
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+    const row = await tx.getFirst<{ count: number }>(
+      `SELECT COUNT(*) AS count FROM change_journal ${whereClause}`,
+      params,
+    );
+    return Number(row?.count ?? 0);
+  }
+
+  /** Returns the latest device_id that modified an entity (for cross-device provenance pills). */
+  async getLatestOriginForEntities(
+    entityTable: string,
+    entityIds: readonly string[],
+    tx: NexusSqlDriver = this.ctx.driver,
+  ): Promise<Record<string, string>> {
+    if (entityIds.length === 0) return {};
+    const placeholders = entityIds.map(() => '?').join(', ');
+    const rows = await tx.getAll<{ entity_id: string; device_id: string }>(
+      `SELECT entity_id, device_id
+       FROM change_journal
+       WHERE entity_table = ? AND entity_id IN (${placeholders})
+       ORDER BY hlc ASC, seq ASC`,
+      [entityTable, ...entityIds],
+    );
+    const map: Record<string, string> = {};
+    for (const r of rows) {
+      map[String(r.entity_id)] = String(r.device_id);
+    }
+    return map;
   }
 
   async getLatestHlc(tx: NexusSqlDriver = this.ctx.driver): Promise<string | null> {

@@ -24,6 +24,7 @@ import { NexusSaf } from '../../modules/nexus-saf/src';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CommandBarPill } from '../../src/components/CommandBarPill';
 import { IntelligenceSettingsCard } from '../../src/components/IntelligenceSettingsCard';
+import { MobileLanSyncCard } from '../../src/components/MobileLanSyncCard';
 import { DIAGNOSTICS_QUERY_KEY, useDiagnostics } from '../../src/hooks/useDiagnostics';
 import { nexusQueryKeys, useContexts } from '../../src/hooks/useNexusData';
 import {
@@ -435,6 +436,8 @@ export default function SystemScreen() {
         </View>
 
         {/* 1B. Intelligence, Personal Memory & Outbound Audit (Phase 3A) */}
+        <MobileLanSyncCard />
+
         <IntelligenceSettingsCard />
 
         {/* 2. Watched Folders & SAF File Indexing (Phase 1C) */}

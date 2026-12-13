@@ -19,16 +19,16 @@ describe('SQLite Migrations & Schema Verification', () => {
     driver.close();
   });
 
-  it('applies all migrations (v1 + v2 + v3), creates all 16 tables + items_fts, and is idempotent', async () => {
+  it('applies all migrations (v1..v4), creates all 17 tables + items_fts, and is idempotent', async () => {
     const first = await runMigrations(driver);
-    expect(first.currentVersion).toBe(3);
-    expect(first.appliedVersions).toEqual([1, 2, 3]);
+    expect(first.currentVersion).toBe(4);
+    expect(first.appliedVersions).toEqual([1, 2, 3, 4]);
 
     // Second run must be a no-op
     const second = await runMigrations(driver);
-    expect(second.currentVersion).toBe(3);
+    expect(second.currentVersion).toBe(4);
     expect(second.appliedVersions).toEqual([]);
-    expect(await getCurrentSchemaVersion(driver)).toBe(3);
+    expect(await getCurrentSchemaVersion(driver)).toBe(4);
 
     // Foreign keys pragma must be ON
     const fkRow = await driver.getFirst<{ foreign_keys: number }>('PRAGMA foreign_keys');
@@ -59,12 +59,13 @@ describe('SQLite Migrations & Schema Verification', () => {
       'item_embeddings',
       'item_tags',
       'items',
+      'sync_runs',
       'tags',
       'watched_folders',
     ];
 
     expect(tableNames).toEqual(expectedTables);
-    expect(tableNames).toHaveLength(16);
+    expect(tableNames).toHaveLength(17);
 
     // Verify items_fts virtual table exists
     const ftsRow = await driver.getFirst<{ name: string; sql: string }>(
@@ -75,14 +76,14 @@ describe('SQLite Migrations & Schema Verification', () => {
     expect(ftsRow?.sql.toLowerCase()).toContain('porter unicode61');
   });
 
-  it('upgrades cleanly and idempotently from v2 to v3', async () => {
+  it('upgrades cleanly and idempotently from v2 to v4', async () => {
     const v2 = await runMigrations(driver, [migration0001Initial, migration0002WatchedFolders]);
     expect(v2.currentVersion).toBe(2);
     expect(v2.appliedVersions).toEqual([1, 2]);
 
     const upgraded = await runMigrations(driver, ALL_MIGRATIONS);
-    expect(upgraded.currentVersion).toBe(3);
-    expect(upgraded.appliedVersions).toEqual([3]);
+    expect(upgraded.currentVersion).toBe(4);
+    expect(upgraded.appliedVersions).toEqual([3, 4]);
 
     const rerun = await runMigrations(driver, ALL_MIGRATIONS);
     expect(rerun.appliedVersions).toEqual([]);

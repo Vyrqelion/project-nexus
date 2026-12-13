@@ -8,7 +8,9 @@ export type BuiltInCommandId =
   | 'export'
   | 'scan'
   | 'memory'
-  | 'ai';
+  | 'ai'
+  | 'sync'
+  | 'pair';
 
 export interface NexusCommandDefinition {
   id: BuiltInCommandId;
@@ -73,7 +75,7 @@ export const COMMAND_REGISTRY: readonly NexusCommandDefinition[] = [
     trigger: '/scan',
     label: 'Scan Watched Folders Now',
     description: 'Run an immediate SAF delta scan across enabled watched folders',
-    keywords: ['scan', 'saf', 'folder', 'index', 'pdf', 'files', 'sync'],
+    keywords: ['scan', 'saf', 'folder', 'index', 'pdf', 'files'],
   },
   {
     id: 'memory',
@@ -88,6 +90,20 @@ export const COMMAND_REGISTRY: readonly NexusCommandDefinition[] = [
     label: 'Intelligence & AI Settings',
     description: 'Configure Offline Engine, Gemini BYOK key, and Outbound Privacy Audit',
     keywords: ['ai', 'intelligence', 'gemini', 'openai', 'model', 'key', 'audit'],
+  },
+  {
+    id: 'sync',
+    trigger: '/sync',
+    label: 'Sync Now over Wi-Fi',
+    description: 'Run encrypted local LAN sync with paired NEXUS devices',
+    keywords: ['sync', 'lan', 'wifi', 'devices', 'windows', 'android', 'companion'],
+  },
+  {
+    id: 'pair',
+    trigger: '/pair',
+    label: 'Pair Device over LAN',
+    description: 'Pair phone and laptop via QR code or IP:Port + 6-digit PIN',
+    keywords: ['pair', 'qr', 'pin', 'connect', 'device', 'lan', 'link'],
   },
 ] as const;
 

@@ -18,9 +18,9 @@ import {
   Sparkles,
   Trash2,
   Upload,
-  Wifi,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { LanSyncPanel } from '../components/LanSyncPanel';
 import { broadcastDataChanged, useCompanionStore } from '../db/bootstrap';
 import {
   COMPANION_KEYS,
@@ -518,19 +518,8 @@ export function SystemView() {
         </div>
       </section>
 
-      {/* 6. LAN Sync Phase 2B Honest Status */}
-      <section className="nexus-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <Wifi size={16} color="#8B92A5" />
-          <div>
-            <div style={{ fontWeight: 600, fontSize: 13.5 }}>LAN Sync with Galaxy A56</div>
-            <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-              Scheduled for Phase 2B — use Portable Backup ZIP above for manual transfer today.
-            </div>
-          </div>
-        </div>
-        <span className="nexus-pill">Phase 2B</span>
-      </section>
+      {/* 6. Devices & Encrypted LAN Sync (Phase 2B) */}
+      <LanSyncPanel />
     </div>
   );
 }

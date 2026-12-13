@@ -1,4 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Archive,
   Bookmark,
@@ -8,6 +8,7 @@ import {
   FileText,
   Folder,
   Inbox,
+  Smartphone,
 } from 'lucide-react';
 import { broadcastDataChanged, useCompanionStore } from '../db/bootstrap';
 import {
@@ -45,6 +46,27 @@ export function NowView({ onOpenItem, onOpenContext }: NowViewProps) {
   const { data: recentItems = [] } = useRecentItems(8);
   const { data: inboxItems = [] } = useInboxItems();
   const { data: activity = [] } = useActivityLog(20);
+
+  const recentIds = recentItems.slice(0, 4).map((i) => i.id);
+  const { data: provenanceMap = {} } = useQuery<Record<string, string>>({
+    queryKey: [...COMPANION_KEYS.all, 'provenance', recentIds.join(',')],
+    enabled: Boolean(engine) && recentIds.length > 0,
+    queryFn: async () => {
+      if (!engine || recentIds.length === 0) return {};
+      const [origins, peers] = await Promise.all([
+        engine.repos.journal.getLatestOriginForEntities('items', recentIds),
+        engine.repos.devices.listActivePeers(),
+      ]);
+      const peerNames = new Map(peers.map((p) => [p.id, p.name]));
+      const out: Record<string, string> = {};
+      for (const [entityId, originDeviceId] of Object.entries(origins)) {
+        if (originDeviceId !== engine.deviceId) {
+          out[entityId] = peerNames.get(originDeviceId) ?? 'Paired Device';
+        }
+      }
+      return out;
+    },
+  });
 
   const assignContext = async (itemId: string, contextId: string) => {
     if (!engine) return;
@@ -95,22 +117,35 @@ export function NowView({ onOpenItem, onOpenContext }: NowViewProps) {
               )}
             </button>
           ))}
-          {recentItems.slice(0, 4).map((item) => (
-            <button
-              key={item.id}
-              className="nexus-card"
-              onClick={() => onOpenItem(item.id)}
-              style={{ textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 6 }}
-            >
-              <span className="nexus-pill" style={{ width: 'fit-content' }}>
-                <TypeBadge type={item.type} /> {item.type}
-              </span>
-              <div style={{ fontWeight: 600, fontSize: 14 }}>{item.title}</div>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                {(item.body_md || '').slice(0, 72) || 'No body yet'}
-              </div>
-            </button>
-          ))}
+          {recentItems.slice(0, 4).map((item) => {
+            const syncedFrom = provenanceMap[item.id];
+            return (
+              <button
+                key={item.id}
+                className="nexus-card"
+                onClick={() => onOpenItem(item.id)}
+                style={{ textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 6 }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <span className="nexus-pill" style={{ width: 'fit-content' }}>
+                    <TypeBadge type={item.type} /> {item.type}
+                  </span>
+                  {syncedFrom && (
+                    <span
+                      className="nexus-pill"
+                      style={{ width: 'fit-content', color: '#86efac', fontSize: 10.5 }}
+                    >
+                      <Smartphone size={10} /> Synced from {syncedFrom}
+                    </span>
+                  )}
+                </div>
+                <div style={{ fontWeight: 600, fontSize: 14 }}>{item.title}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                  {(item.body_md || '').slice(0, 72) || 'No body yet'}
+                </div>
+              </button>
+            );
+          })}
         </div>
       </section>
 

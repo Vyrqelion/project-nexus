@@ -48,6 +48,7 @@ import { DIAGNOSTICS_QUERY_KEY } from '../src/hooks/useDiagnostics';
 import { nexusQueryKeys } from '../src/hooks/useNexusData';
 import { executeProposedAction, runAskNexus } from '../src/services/aiRuntimeService';
 import { exportPortableBackupZip } from '../src/services/backupService';
+import { syncAllPairedPeers } from '../src/services/lanSyncService';
 import { scanAllEnabledFolders } from '../src/services/safIndexingService';
 import { useUiStore } from '../src/store/uiStore';
 import { useNexusStore } from '../src/store/useNexusStore';
@@ -270,6 +271,32 @@ export default function CommandModalScreen() {
       }
       case 'ai': {
         router.replace('/(tabs)/system');
+        break;
+      }
+      case 'pair': {
+        router.replace('/pair');
+        break;
+      }
+      case 'sync': {
+        if (!engine) return;
+        setToastMessage('Syncing over LAN...');
+        try {
+          const results = await syncAllPairedPeers(engine);
+          await Promise.all([
+            queryClient.invalidateQueries({ queryKey: nexusQueryKeys.all }),
+            queryClient.invalidateQueries({ queryKey: DIAGNOSTICS_QUERY_KEY }),
+          ]);
+          if (results.length === 0) {
+            setToastMessage('No paired desktop yet. Run /pair to connect.');
+          } else {
+            const pushed = results.reduce((sum, r) => sum + r.pushedCount, 0);
+            const pulled = results.reduce((sum, r) => sum + r.pulledCount, 0);
+            triggerHapticSuccess();
+            setToastMessage(`LAN sync complete: pushed ${pushed}, pulled ${pulled}`);
+          }
+        } catch (err) {
+          setToastMessage(err instanceof Error ? err.message : 'LAN sync failed');
+        }
         break;
       }
       case 'scan': {

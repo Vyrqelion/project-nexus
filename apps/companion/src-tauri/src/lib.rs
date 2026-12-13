@@ -1,11 +1,14 @@
 mod db;
 mod fs_scanner;
 mod secrets;
+mod sync_crypto;
+mod sync_server;
 
 use db::NexusDbState;
 use secrets::NexusSecretsState;
 use serde::Serialize;
 use std::sync::{Arc, Mutex};
+use sync_server::SyncServerState;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
@@ -179,8 +182,17 @@ pub fn run() {
                 .map_err(|e| format!("Failed to resolve app_data_dir: {e}"))?;
 
             let db_state = NexusDbState::open(app_data_dir.join("nexus_companion.db"))?;
-            let secrets_state = NexusSecretsState::new(app_data_dir)?;
+            let secrets_state = NexusSecretsState::new(app_data_dir.clone())?;
             let shortcut_store = ShortcutStateStore::new();
+
+            // Initialize and spawn Phase 2B Encrypted LAN Sync Server on 0.0.0.0:48192.
+            let sync_state = SyncServerState::init(
+                app.handle().clone(),
+                db_state.clone(),
+                &secrets_state,
+                app_data_dir,
+            )?;
+            sync_state.clone().spawn_server();
 
             // Check if the user previously saved a custom global shortcut.
             let preferred_shortcut = secrets_state.get(SHORTCUT_SECRET_KEY).ok().flatten();
@@ -191,6 +203,7 @@ pub fn run() {
 
             app.manage(db_state);
             app.manage(shortcut_store);
+            app.manage(sync_state);
 
             // Build native System Tray in Rust (no duplicate trayIcon block in tauri.conf.json).
             let shortcut_label = shortcut_status
@@ -275,6 +288,10 @@ pub fn run() {
             secrets::nexus_secret_delete,
             fs_scanner::nexus_scan_folder,
             fs_scanner::nexus_extract_local_file,
+            sync_server::nexus_sync_server_status,
+            sync_server::nexus_sync_start_pairing,
+            sync_server::nexus_sync_stop_pairing,
+            sync_server::nexus_sync_toggle_server,
             nexus_get_shortcut_status,
             nexus_set_global_shortcut,
             nexus_toggle_command_window,

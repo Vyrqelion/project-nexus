@@ -4,3 +4,6 @@ export * from './wikiLinks';
 export * from './shareNormalizer';
 export * from './backupEngine';
 export * from './safDeltaPlanner';
+export * from './syncCrypto';
+export * from './syncPairing';
+export * from './syncMergeEngine';

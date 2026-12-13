@@ -8,10 +8,12 @@ import {
   type AppendJournalInput,
 } from './changeJournalRepository';
 import { ContextRepository, type ListContextsFilter } from './contextRepository';
+import { DeviceRepository } from './deviceRepository';
 import { EdgeRepository, type OneHopConnections } from './edgeRepository';
 import { ItemRepository } from './itemRepository';
 import { MemoryRepository } from './memoryRepository';
 import { sanitizeFtsQuery, SearchRepository } from './searchRepository';
+import { SyncRunRepository } from './syncRunRepository';
 import { WatchedFolderRepository } from './watchedFolderRepository';
 
 export {
@@ -19,10 +21,12 @@ export {
   AiAuditRepository,
   ChangeJournalRepository,
   ContextRepository,
+  DeviceRepository,
   EdgeRepository,
   ItemRepository,
   MemoryRepository,
   SearchRepository,
+  SyncRunRepository,
   WatchedFolderRepository,
   refreshItemFts,
   sanitizeFtsQuery,
@@ -46,6 +50,8 @@ export interface NexusRepositories {
   watchedFolders: WatchedFolderRepository;
   memories: MemoryRepository;
   aiAudit: AiAuditRepository;
+  devices: DeviceRepository;
+  syncRuns: SyncRunRepository;
   clock: HlcClock;
   deviceId: string;
 }
@@ -78,6 +84,8 @@ export function createNexusRepositories(
   const watchedFolders = new WatchedFolderRepository(ctx, activity);
   const memories = new MemoryRepository(ctx, journal, activity);
   const aiAudit = new AiAuditRepository(ctx);
+  const devices = new DeviceRepository(ctx);
+  const syncRuns = new SyncRunRepository(ctx);
 
   return {
     items,
@@ -89,6 +97,8 @@ export function createNexusRepositories(
     watchedFolders,
     memories,
     aiAudit,
+    devices,
+    syncRuns,
     clock,
     deviceId: options.deviceId,
   };

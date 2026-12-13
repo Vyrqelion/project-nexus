@@ -395,3 +395,72 @@ export interface SearchResult {
   snippet: string;
   tags: string[];
 }
+
+export type SyncDirection = 'bidirectional' | 'push' | 'pull';
+export type SyncRunStatus = 'running' | 'success' | 'error';
+
+export interface SyncPeerDevice {
+  id: string;
+  name: string;
+  platform: DevicePlatform;
+  ed25519_pub_b64: string | null;
+  x25519_pub_b64: string | null;
+  last_seen_ip: string | null;
+  last_seen_port: number | null;
+  last_sent_hlc: string | null;
+  last_received_hlc: string | null;
+  last_sync_at: string | null;
+  is_primary: boolean;
+  trusted: boolean;
+  revoked_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface UpsertSyncPeerInput {
+  id: string;
+  name: string;
+  platform: DevicePlatform;
+  ed25519_pub_b64: string;
+  x25519_pub_b64: string;
+  last_seen_ip?: string | null;
+  last_seen_port?: number | null;
+  is_primary?: boolean;
+}
+
+export interface UpdatePeerSyncCursorsInput {
+  last_sent_hlc?: string | null;
+  last_received_hlc?: string | null;
+  last_seen_ip?: string | null;
+  last_seen_port?: number | null;
+  last_sync_at?: string | null;
+}
+
+export interface SyncRunEntry {
+  id: string;
+  peer_device_id: string;
+  direction: SyncDirection;
+  pushed_count: number;
+  pulled_count: number;
+  conflicts_count: number;
+  attachments_transferred: number;
+  status: SyncRunStatus;
+  error_text: string | null;
+  started_at: string;
+  finished_at: string | null;
+}
+
+export interface StartSyncRunInput {
+  id?: string;
+  peer_device_id: string;
+  direction?: SyncDirection;
+}
+
+export interface FinishSyncRunInput {
+  pushed_count?: number;
+  pulled_count?: number;
+  conflicts_count?: number;
+  attachments_transferred?: number;
+  status: 'success' | 'error';
+  error_text?: string | null;
+}

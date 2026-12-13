@@ -1,4 +1,5 @@
 import type { ActivityLogEntry, Context, Item } from '@nexus/core-schema';
+import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import {
   Activity,
@@ -27,8 +28,10 @@ import {
   useInboxItems,
   useLinkItemToContext,
   useRecentActivity,
+  nexusQueryKeys,
   useUpdateItem,
 } from '../../src/hooks/useNexusData';
+import { useNexusStore } from '../../src/store/useNexusStore';
 import {
   colors,
   COMMAND_BAR_CLEARANCE,
@@ -139,7 +142,30 @@ function InboxTriageRow({
 export default function NowScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const engine = useNexusStore((s) => s.engine);
   const continueQuery = useContinueItems();
+  const continueItemIds = (continueQuery.data ?? [])
+    .filter((e) => e.kind === 'item')
+    .map((e) => e.id);
+  const { data: provenanceMap = {} } = useQuery<Record<string, string>>({
+    queryKey: [...nexusQueryKeys.all, 'provenance', continueItemIds.join(',')],
+    enabled: Boolean(engine) && continueItemIds.length > 0,
+    queryFn: async () => {
+      if (!engine || continueItemIds.length === 0) return {};
+      const [origins, peers] = await Promise.all([
+        engine.repos.journal.getLatestOriginForEntities('items', continueItemIds),
+        engine.repos.devices.listActivePeers(),
+      ]);
+      const peerNames = new Map(peers.map((peer) => [peer.id, peer.name]));
+      const out: Record<string, string> = {};
+      for (const [entityId, originDeviceId] of Object.entries(origins)) {
+        if (originDeviceId !== engine.deviceId) {
+          out[entityId] = peerNames.get(originDeviceId) ?? 'Windows';
+        }
+      }
+      return out;
+    },
+  });
   const inboxQuery = useInboxItems();
   const activityQuery = useRecentActivity(25);
   const updateItem = useUpdateItem();
@@ -248,8 +274,10 @@ export default function NowScreen() {
                   <Text style={styles.continueTitle} numberOfLines={2}>
                     {entry.title}
                   </Text>
-                  <Text style={styles.continueTime}>
-                    {formatRelativeTime(entry.timestamp)}
+                  <Text style={styles.continueTime} numberOfLines={1}>
+                    {entry.kind === 'item' && provenanceMap[entry.id]
+                      ? `Synced from ${provenanceMap[entry.id]}`
+                      : formatRelativeTime(entry.timestamp)}
                   </Text>
                 </Pressable>
               ))}
