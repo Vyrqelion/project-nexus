@@ -9,7 +9,13 @@
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit"
   },
+  "expo": {
+    "autolinking": {
+      "nativeModulesDir": "./modules"
+    }
+  },
   "dependencies": {
+    "@nexus/ai-core": "workspace:*",
     "@nexus/core-engine": "workspace:*",
     "@nexus/core-schema": "workspace:*",
     "@tanstack/react-query": "^5.66.0",

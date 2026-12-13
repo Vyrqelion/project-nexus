@@ -2,6 +2,11 @@ import type { NexusSqlDriver, SqlRow } from '../driver';
 import type { HlcClock } from '../hlc';
 import type {
   ActivityLogEntry,
+  AiAuditLogEntry,
+  AiAuditStatus,
+  AiMemory,
+  AiProviderId,
+  AiTaskType,
   ChangeJournalEntry,
   Context,
   ContextStatus,
@@ -9,12 +14,14 @@ import type {
   EdgeRelationType,
   Item,
   ItemAttachment,
-  OcrStatus,
-  WatchedFolder,
   ItemStatus,
   ItemType,
   JournalOp,
+  MemoryApprovalStatus,
+  MemoryTier,
+  OcrStatus,
   Tag,
+  WatchedFolder,
 } from '../types';
 
 export interface RepositoryContext {
@@ -159,5 +166,37 @@ export function mapWatchedFolderRow(row: SqlRow): WatchedFolder {
     last_error: row.last_error == null ? null : String(row.last_error),
     created_at: String(row.created_at),
     updated_at: String(row.updated_at),
+  };
+}
+
+export function mapAiMemoryRow(row: SqlRow): AiMemory {
+  return {
+    id: String(row.id),
+    category: String(row.category ?? 'general'),
+    content: String(row.content ?? ''),
+    tier: String(row.tier ?? 'explicit') as MemoryTier,
+    approval_status: String(row.approval_status ?? 'approved') as MemoryApprovalStatus,
+    confidence: Number(row.confidence ?? 1.0),
+    source_item_ids_json: String(row.source_item_ids_json ?? '[]'),
+    pinned: Boolean(Number(row.pinned)),
+    created_at: String(row.created_at),
+    updated_at: String(row.updated_at),
+    deleted_at: row.deleted_at == null ? null : String(row.deleted_at),
+  };
+}
+
+export function mapAiAuditLogRow(row: SqlRow): AiAuditLogEntry {
+  return {
+    id: String(row.id),
+    provider: String(row.provider) as AiProviderId,
+    model_id: String(row.model_id),
+    task_type: String(row.task_type) as AiTaskType,
+    prompt_preview: String(row.prompt_preview ?? ''),
+    sent_item_ids_json: String(row.sent_item_ids_json ?? '[]'),
+    sent_char_count: Number(row.sent_char_count ?? 0),
+    status: String(row.status) as AiAuditStatus,
+    error_text: row.error_text == null ? null : String(row.error_text),
+    latency_ms: Number(row.latency_ms ?? 0),
+    created_at: String(row.created_at),
   };
 }

@@ -1,6 +1,7 @@
 import type { NexusSqlDriver } from '../driver';
 import { HlcClock } from '../hlc';
 import { ActivityRepository, type RecordActivityInput } from './activityRepository';
+import { AiAuditRepository } from './aiAuditRepository';
 import { refreshItemFts, type RepositoryContext } from './base';
 import {
   ChangeJournalRepository,
@@ -9,15 +10,18 @@ import {
 import { ContextRepository, type ListContextsFilter } from './contextRepository';
 import { EdgeRepository, type OneHopConnections } from './edgeRepository';
 import { ItemRepository } from './itemRepository';
+import { MemoryRepository } from './memoryRepository';
 import { sanitizeFtsQuery, SearchRepository } from './searchRepository';
 import { WatchedFolderRepository } from './watchedFolderRepository';
 
 export {
   ActivityRepository,
+  AiAuditRepository,
   ChangeJournalRepository,
   ContextRepository,
   EdgeRepository,
   ItemRepository,
+  MemoryRepository,
   SearchRepository,
   WatchedFolderRepository,
   refreshItemFts,
@@ -40,6 +44,8 @@ export interface NexusRepositories {
   journal: ChangeJournalRepository;
   activity: ActivityRepository;
   watchedFolders: WatchedFolderRepository;
+  memories: MemoryRepository;
+  aiAudit: AiAuditRepository;
   clock: HlcClock;
   deviceId: string;
 }
@@ -70,6 +76,8 @@ export function createNexusRepositories(
   const edges = new EdgeRepository(ctx, journal, activity);
   const search = new SearchRepository(ctx);
   const watchedFolders = new WatchedFolderRepository(ctx, activity);
+  const memories = new MemoryRepository(ctx, journal, activity);
+  const aiAudit = new AiAuditRepository(ctx);
 
   return {
     items,
@@ -79,6 +87,8 @@ export function createNexusRepositories(
     journal,
     activity,
     watchedFolders,
+    memories,
+    aiAudit,
     clock,
     deviceId: options.deviceId,
   };

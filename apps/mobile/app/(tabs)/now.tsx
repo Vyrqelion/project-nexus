@@ -3,7 +3,6 @@ import { useRouter } from 'expo-router';
 import {
   Activity,
   Archive,
-  AtSign,
   FolderPlus,
   Inbox,
 } from 'lucide-react-native';
@@ -19,6 +18,7 @@ import {
 import ReanimatedSwipeable, {
   type SwipeableMethods,
 } from 'react-native-gesture-handler/ReanimatedSwipeable';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CommandBarPill } from '../../src/components/CommandBarPill';
 import { ContextPickerModal } from '../../src/components/ContextPickerModal';
 import { ItemTypeIcon } from '../../src/components/ItemTypeIcon';
@@ -138,6 +138,7 @@ function InboxTriageRow({
 
 export default function NowScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const continueQuery = useContinueItems();
   const inboxQuery = useInboxItems();
   const activityQuery = useRecentActivity(25);
@@ -194,7 +195,7 @@ export default function NowScreen() {
     <View style={styles.screen}>
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, { paddingBottom: COMMAND_BAR_CLEARANCE + insets.bottom }]}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -238,7 +239,7 @@ export default function NowScreen() {
                         ]}
                       />
                     ) : (
-                      <AtSign size={12} color={colors.accent} />
+                      <ItemTypeIcon type={entry.itemType ?? 'note'} size={12} color={colors.accent} />
                     )}
                     <Text style={styles.continueSub} numberOfLines={1}>
                       {entry.subtitle}

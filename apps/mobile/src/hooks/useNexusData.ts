@@ -5,6 +5,7 @@ import type {
   CreateContextInput,
   CreateItemInput,
   Item,
+  ItemType,
   ListItemsFilter,
   SearchFilters,
   SearchResult,
@@ -60,6 +61,7 @@ export interface ContinueEntry {
   title: string;
   subtitle: string;
   accentColor: string | null;
+  itemType?: ItemType;
   timestamp: string;
 }
 
@@ -196,6 +198,7 @@ export function useContinueItems() {
           title: item.title,
           subtitle: item.type,
           accentColor: null,
+          itemType: item.type,
           timestamp: item.updated_at,
         });
       }

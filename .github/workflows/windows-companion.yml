@@ -1,0 +1,61 @@
+name: Windows Companion Installer (Tauri v2)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'apps/companion/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/windows-companion.yml'
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build artifacts
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: 'apps/companion/src-tauri -> target'
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck entire monorepo
+        run: pnpm typecheck
+
+      - name: Run companion unit tests
+        run: pnpm --filter @nexus/companion test
+
+      - name: Run Rust SQLite & FTS5 unit tests
+        run: cargo test --manifest-path apps/companion/src-tauri/Cargo.toml
+
+      - name: Build Windows MSI & NSIS (.exe) installers
+        run: pnpm --filter @nexus/companion tauri build
+
+      - name: Upload Windows installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-windows-companion-installers
+          path: |
+            apps/companion/src-tauri/target/release/bundle/msi/*.msi
+            apps/companion/src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error

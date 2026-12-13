@@ -1,106 +1,85 @@
 # PROJECT NEXUS — State & Architecture Ledger
 
-- **Current Phase:** `Phase 1 Complete` (`1A` + `1B-1` + `1B-2` + `1C` — Android Local Core, Node & Hermes Bundle Verified)
-- **Schema Version:** `v2` (`0001_initial`, `0002_watched_folders`)
-- **Primary Mobile Runtime:** Expo SDK `58.1.3` (`react-native@0.88.2`), Android Dev Client (`com.nexus.os`), Target Device: Samsung Galaxy A56 5G
-- **Future Companion Target:** Windows Desktop (Tauri v2, sharing `@nexus/core-schema` and `@nexus/core-engine`)
-- **Last Verified:** `2026-12-12`
+- **Current Phase:** `Phase 1 UI Polish + Phase 3A + Phase 2A Complete` (Android Local Core + Grounded AI Intelligence & Personal Memory + Windows Tauri v2 Companion — Node, Vite & Hermes Bundles Verified)
+- **Schema Version:** `v3` (`0001_initial`, `0002_watched_folders`, `0003_ai_audit_and_memory`)
+- **Primary Mobile Runtime:** Expo SDK `58.1.3` (`react-native@0.88.2`), Android Dev Client (`com.nexus.os`), Target Device: Samsung Galaxy A56 5G (Live verified: SQLite `3.53.3`, SQLCipher `4.17.0`, FTS5 `porter unicode61`)
+- **Desktop Companion Runtime:** Tauri v2 (Rust `rusqlite` bundled + React 19 + Vite 7 + WebView2), Target OS: Windows 10/11 (`.msi` + NSIS `.exe` via GitHub Actions `windows-latest`)
+- **Last Verified:** `2026-12-13`
 
-## 1. Locked v2 Architecture Principles
-1. **Local-First Single Source of Truth:** All user data lives in a local SQLite database with WAL mode, `PRAGMA foreign_keys = ON`, SQLCipher encryption-at-rest (Android Keystore-backed 32-byte key via `expo-secure-store`), and FTS5 full-text search (`porter unicode61`).
+## 1. Locked Architecture Principles
+1. **Local-First Single Source of Truth:** All user data lives in a local SQLite database with WAL mode, `PRAGMA foreign_keys = ON`, and FTS5 full-text search (`porter unicode61`). Android uses SQLCipher encryption-at-rest (Android Keystore-backed 32-byte key via `expo-secure-store`) with serialized `BEGIN IMMEDIATE` transactions; Windows Companion uses a dedicated Rust `rusqlite` (`bundled`) engine (`src-tauri/src/db.rs`) with `Arc<Mutex<Connection>>` and FIFO-serialized transactions in `TauriSqlDriver`.
 2. **Polymorphic Knowledge Model:** Notes, files, bookmarks, code snippets, tasks, and opted-in notifications share a unified `items` table connected via `contexts`, `tags`/`item_tags`, and `edges`.
 3. **Sync-Ready Append-Only Change Journal:** Every repository write executes atomically inside `driver.withTransaction`, updating primary tables + `items_fts`, appending an HLC-ordered row (`<isoMs>-<counterHex>-<deviceId>`) to `change_journal`, and recording an `activity_log` event.
-4. **Platform-Agnostic Core Packages:** Both `packages/core-schema` and `packages/core-engine` have zero React Native or Expo imports so they can be shared directly with Node.js tests and the future Windows Tauri companion.
-5. **Zero Mock Data & Portable Ownership:** Every mobile screen renders real SQLite telemetry, counts, search snippets, backlinks, watched folder stats, and activity logs. Portable ZIP backups export Markdown + YAML frontmatter + JSON + optional attachments without ever exporting SQLCipher encryption keys.
+4. **Platform-Agnostic Core Packages:** `packages/core-schema`, `packages/core-engine`, and `packages/ai-core` have zero React Native, Expo, or Tauri imports so they run identically in Hermes on Android, Node.js tests, and WebView2 on Windows.
+5. **Zero Mock Data & Portable Ownership:** Every mobile and desktop screen renders real SQLite telemetry, counts, search snippets, backlinks, watched folder stats, AI audit logs, and personal memories. Portable ZIP backups export Markdown + YAML frontmatter + JSON + optional attachments and interoperate 100% between Android and Windows without ever exporting encryption keys or BYOK AI API keys.
+6. **Grounded & Auditable AI Privacy:** Items tagged `#private` or `#secret` are strictly excluded from external AI prompts. Every AI call is logged to `ai_audit_log` with exact `sent_item_ids_json`, character count, provider, model, status, and latency. Hallucinated citations outside the retrieved candidate set are stripped before display. Proposed tasks, tags, and derived memories require explicit 1-tap user approval.
 
-## 2. SQLite Schema (`v2` — 15 Tables + `items_fts`)
+## 2. SQLite Schema (`v3` — 16 Tables + `items_fts`)
 1. `_migrations` — versioned idempotent migration ledger
 2. `items` — polymorphic core items (`note|file|bookmark|snippet|task|notification`, `deleted_at` tombstones)
-3. `item_attachments` — file paths, SAF URIs, SHA-256 hashes, OCR status, peer sync bitmask, `saf_last_modified`, `watched_folder_id` (added in `v2`)
-4. `watched_folders` — Android SAF persisted tree URIs, display names, optional `auto_context_id`, `enabled`, `file_count`, `last_scanned_at`, `last_error` (added in `v2`)
+3. `item_attachments` — file paths, SAF URIs, SHA-256 hashes, OCR status, peer sync bitmask, `saf_last_modified`, `watched_folder_id` (`v2`)
+4. `watched_folders` — Android SAF tree URIs / Windows folder paths, display names, optional `auto_context_id`, `enabled`, `file_count`, `last_scanned_at`, `last_error` (`v2`)
 5. `contexts` — focus workspaces/projects with unique kebab-case `slug` and `last_opened_at`
 6. `tags` — normalized unique tag names
 7. `item_tags` — composite PK `(item_id, tag_id)` with `origin` (`user|ai|rule`)
 8. `edges` — directed knowledge graph edges (`in_context|backlink|references|derived_from|duplicate_of`)
-9. `item_embeddings` — chunked vector blobs for Phase 3 local semantic search
+9. `item_embeddings` — chunked vector blobs for Phase 3B local semantic search
 10. `change_journal` — append-only HLC-ordered sync log (`upsert|delete`)
 11. `activity_log` — chronological user/system audit stream
-12. `ai_memories` — Phase 3 structured personal memory records
-13. `automations` — Phase 4 local automation definitions
-14. `automation_runs` — Phase 4 execution history
-15. `devices` — Phase 2 LAN sync peer registry
+12. `ai_memories` — structured personal memory records extended in `v3` with `tier` (`explicit|derived`), `approval_status` (`approved|pending|rejected`), and `idx_ai_memories_tier_status_updated`
+13. `ai_audit_log` — transparent outbound/local AI request audit ledger (`provider`, `model_id`, `task_type`, `prompt_preview`, `sent_item_ids_json`, `sent_char_count`, `status`, `error_text`, `latency_ms`, `created_at`) + `idx_ai_audit_log_created_at` (`v3`)
+14. `automations` — Phase 4 local automation definitions
+15. `automation_runs` — Phase 4 execution history
+16. `devices` — Phase 2B LAN sync peer registry
 - **Virtual Table:** `items_fts` (`USING fts5(item_id UNINDEXED, title, body_md, extracted_text, tags_flat, tokenize='porter unicode61')`) kept synchronized via SQLite triggers on `items` & `item_tags` plus explicit transactional `refreshItemFts`.
 
 ## 3. Implemented Modules
 
 ### Monorepo Root
-- `pnpm-workspace.yaml`, `.npmrc` (`node-linker=hoisted`), `package.json`, `tsconfig.base.json`, `.gitignore`, `PROJECT_STATE.md`
+- `pnpm-workspace.yaml`, `.npmrc` (`node-linker=hoisted`), `package.json` (includes `companion:dev`, `companion:tauri:dev`, `companion:build`, and `pnpm.overrides` pinning `react-native-worklets@0.13.2`), `tsconfig.base.json`, `.gitignore`, `PROJECT_STATE.md`.
+- `.github/workflows/android-dev-apk.yml` (Android Dev Client APK) and `.github/workflows/windows-companion.yml` (Windows MSI + NSIS `.exe` Companion installers).
 
-### `packages/core-schema` (`@nexus/core-schema`) — Schema `v2`
-- `src/driver.ts`, `src/ulid.ts`, `src/hlc.ts`, `src/types.ts`, `src/validators.ts`, `src/migrator.ts`
-- `src/migrations/`: `0001_initial.ts`, `0002_watched_folders.ts`
-- `src/repositories/`:
-  - `ItemRepository` (core CRUD, tags, `findByContentHash`, `findByTitle`, `listByIds`, `upsertAttachment`, `getAttachmentsForItem`, `findBySafUri`, `listAttachmentsByWatchedFolder`, `updateExtractedText`, `count`)
-  - `WatchedFolderRepository` (`create`, `list`, `getById`, `getByTreeUri`, `updateScanStats`, `setEnabled`, `setAutoContext`, `remove`)
-  - `ContextRepository`, `EdgeRepository`, `SearchRepository`, `ChangeJournalRepository`, `ActivityRepository`
-- `tests/` — 5 Vitest integration test files (18 tests) running against Node.js `node:sqlite` (`SQLite 3.54.1` + FTS5).
+### `packages/core-schema` (`@nexus/core-schema`) — Schema `v3`
+- `src/migrations/`: `0001_initial.ts`, `0002_watched_folders.ts`, `0003_ai_audit_and_memory.ts`.
+- `src/repositories/`: `ItemRepository`, `WatchedFolderRepository`, `ContextRepository`, `EdgeRepository`, `SearchRepository`, `ChangeJournalRepository`, `ActivityRepository`, `MemoryRepository`, `AiAuditRepository`.
+- `tests/` — 6 Vitest integration test files (20/20 passed against real Node SQLite `3.54.1` + FTS5).
 
-### `packages/core-engine` (`@nexus/core-engine`) — Phase 1B-1 + 1B-2 + 1C
-- `src/commandParser.ts` — Discriminated union parser for `+`, `@`, `/`, `?`, and default search with inline filters.
-- `src/commandRegistry.ts` — Built-in command registry (`/new-note`, `/new-task`, `/new-context`, `/inbox`, `/vault`, `/diagnostics`, `/export`, `/scan`).
-- `src/wikiLinks.ts` — `extractWikiLinkTargets` and `computeWikiLinkDiff`.
-- `src/shareNormalizer.ts` — `normalizeSharePayload` and `sanitizeFileName` (blocks traversal, slashes, null bytes).
-- `src/backupEngine.ts` — Synchronous `fflate` ZIP builder/parser (`buildNexusBackupArchive`, `parseNexusBackupArchive`, `exportDatabaseSnapshot`, `restoreBackupSnapshot`) with YAML frontmatter Markdown export, Zod manifest/schema validation, and zip-slip protection.
-- `src/safDeltaPlanner.ts` — `planSafDelta`, `classifySafFile`, `shouldSkipSafFile`, `normalizeExtractedText`.
-- `tests/` — 5 Vitest unit & real-SQLite integration test files (20 tests).
+### `packages/core-engine` (`@nexus/core-engine`)
+- `commandParser.ts`, `commandRegistry.ts` (includes `/memory` and `/ai`), `wikiLinks.ts`, `shareNormalizer.ts`, `backupEngine.ts`, `safDeltaPlanner.ts`.
+- `tests/` — 5 Vitest unit & real-SQLite integration test files (21/21 passed).
 
-### `apps/mobile/modules/nexus-saf` (Custom Local Kotlin Expo Module) — Phase 1C
-- `expo-module.config.json`, `package.json`, `src/index.ts` (safe `requireOptionalNativeModule('NexusSaf')` wrapper with `isNativeAvailable` guard).
-- `android/build.gradle` — Expo SDK 58 `expo-module-gradle-plugin` (`expoModule { v2 true }`), `com.tom-roush:pdfbox-android:2.0.27.0`, `kotlinx-coroutines-android`.
-- `android/src/main/AndroidManifest.xml` — Declares `NexusQuickCaptureTileService` with `BIND_QUICK_SETTINGS_TILE` & `QS_TILE`.
-- Kotlin sources under `android/src/main/java/expo/modules/nexussaf/`:
-  - `NexusSafModule.kt` — `pickDirectory` (`ACTION_OPEN_DOCUMENT_TREE` + `takePersistableUriPermission`), `releaseDirectoryPermission`, `getPersistedDirectories`, `scanDirectory`, `extractTextFromUri`, `computeUriSha256`, `openDocumentUri` (`ACTION_VIEW` + `FLAG_GRANT_READ_URI_PERMISSION`).
-  - `SafScanner.kt` — Direct `DocumentsContract.buildChildDocumentsUriUsingTree` + `ContentResolver.query` cursor traversal on `Dispatchers.IO`, max depth 8, skips dotfiles and `Android/data`/`Android/obb`.
-  - `TextExtractor.kt` — PDFBox (`PDFBoxResourceLoader.init` + `PDFTextStripper` handling `InvalidPasswordException`), bounded UTF-8 plain-text extraction, and 64KB streaming SHA-256 on `Dispatchers.IO`.
-  - `NexusQuickCaptureTileService.kt` — Android 14+ (API 34+) compatible `TileService` launching `nexus://command?mode=capture` via `PendingIntent` `startActivityAndCollapse`.
+### `packages/ai-core` (`@nexus/ai-core`) — Phase 3A Grounded AI Engine
+- `OfflineDeterministicProvider`, `GeminiProvider`, `OpenAiCompatibleProvider`, `ragEngine.ts` (`#private`/`#secret` filter + Hallucinated Citation Guard), `workflows.ts` (`askNexus`, `summarizeItem`, `summarizeContext`, `extractTasksAndTags`).
+- `tests/aiCore.test.ts` — 4/4 passed.
 
-### `apps/mobile` (`@nexus/mobile`) — Phase 1A + 1B-1 + 1B-2 + 1C
-- **Native Modules Installed:** `expo-sqlite`, `expo-secure-store`, `expo-crypto`, `expo-dev-client`, `expo-router`, `expo-linking`, `expo-file-system`, `expo-sharing`, `expo-document-picker`, `expo-background-task`, `expo-task-manager`, `expo-share-intent@^9.0.0`, `react-native-reanimated`, `react-native-gesture-handler`, `expo-haptics`, `react-native-svg`, `lucide-react-native`, plus local `nexus-saf`.
-- **Services:** `shareIngestionService.ts`, `backupService.ts`, `safIndexingService.ts`, `backgroundIndexingTask.ts`.
-- **Screens:**
-  - `app/_layout.tsx` — `ShareIntentProvider`, `ShareIntentRouterBridge`, WorkManager background task registration, foreground >10 min delta catch-up, and root Stack (`(tabs)`, `command`, `share-capture`, `item/[id]`, `context/[id]`).
-  - `app/share-capture.tsx` — Incoming Android Share Sheet review sheet with duplicate warning, `@Context` chips, `#tags`, Save to Inbox / Save & Open, and guaranteed `resetShareIntent()`.
-  - `app/command.tsx` — Deep-link aware (`nexus://command?mode=capture|search`), live `/export` and `/scan` command wiring.
-  - `app/(tabs)/system.tsx` — Preserved Phase 1A Core Engine Diagnostics + Live Write/FTS5 Check, plus **Watched Folders & File Indexing** and **Data Ownership & Portable Backup**.
-  - `app/item/[id].tsx` — Markdown/Wiki-Link editor plus **Indexed File Metadata** card (MIME, size, SHA-256, duplicate badge, collapsible extracted text preview, and **Open Original File** via SAF `ACTION_VIEW` or `expo-sharing`).
-  - `app/(tabs)/now.tsx`, `app/(tabs)/vault.tsx`, `app/context/[id].tsx` — Full Phase 1B-1 offline workspaces.
+### `apps/mobile` (`@nexus/mobile`) — Phase 1 UI Polish + Phase 3A Intelligence UX
+- Android Dev Client with `modules/nexus-saf`, safe-area tab bar + floating Command Bar clearance, live `?` Ask NEXUS, Item/Context Summarize & Extract, Personal Memory Manager (`app/memory.tsx`), and Intelligence & Outbound Audit Settings.
 
-## 4. Verified Checks (Phase 1 Final Gate)
-- [x] `pnpm --filter @nexus/core-schema test` — 5 test files, 18/18 tests passed against real SQLite `3.54.1` + FTS5.
-- [x] `pnpm --filter @nexus/core-engine test` — 5 test files, 20/20 tests passed (including real-SQLite backup ZIP round-trip).
-- [x] `pnpm typecheck` — 0 TypeScript errors across `@nexus/core-schema`, `@nexus/core-engine`, and `@nexus/mobile` (including `modules/nexus-saf`).
-- [x] `cd apps/mobile && npx expo config --type public` — Resolved cleanly (`[expo-share-intent] IOS module disabled`).
-- [x] `cd apps/mobile && npx expo-modules-autolinking resolve --platform android` — Detected local module `nexus-saf` (`expo.modules.nexussaf.NexusSafModule`).
-- [x] `cd apps/mobile && npx expo export --platform android` — Compiled Hermes Android bundle (`4159 modules`, `7.7MB` `.hbc`, 0 errors).
+### `apps/companion` (`@nexus/companion`) — Phase 2A Windows Companion (Tauri v2)
+- **Rust Backend (`apps/companion/src-tauri/`):**
+  - `db.rs` — Direct `rusqlite` (`bundled`) with WAL, `PRAGMA foreign_keys = ON`, `busy_timeout = 5000`, FTS5 verification, `spawn_blocking` commands, deterministic BLOB base64 envelope, and `#[cfg(test)]` Rust unit tests.
+  - `lib.rs` — `tauri-plugin-single-instance`, `TrayIconBuilder` (`show_menu_on_left_click(false)`, no duplicate `tauri.conf.json` tray block), Close-to-Tray on `main`, hide-on-blur on `command`, conflict-safe global shortcut (`Alt+Space` -> `Ctrl+Shift+Space` fallback), custom shortcut persistence.
+  - `secrets.rs` — Isolated app-local `nexus_secrets.json` store for BYOK API keys and companion `device_id`.
+  - `fs_scanner.rs` — Local Windows directory scanner, streaming SHA-256 hashing (`sha2`), and bounded UTF-8 text extraction.
+  - `tauri.conf.json`, `capabilities/default.json`, valid RGBA PNG + Windows ICO icons under `icons/`.
+- **Desktop Frontend (`apps/companion/src/`):**
+  - `db/tauriSqlDriver.ts` (FIFO transaction mutex + nested `SAVEPOINT`s + BLOB envelope), `db/browserFallbackDriver.ts`, `db/bootstrap.ts`.
+  - `services/`: `companionAiService.ts`, `companionBackupService.ts` (100% interoperable with Android `.zip` backups), `windowsFolderService.ts`.
+  - `windows/CommandOverlay.tsx` (Frameless Raycast-style `Alt+Space` overlay with full keyboard navigation, FTS5 snippets, `+` capture, `/` commands, and `?` Ask AI).
+  - `views/`: `NowView.tsx`, `VaultView.tsx`, `ContextHubView.tsx`, `ItemEditorView.tsx` (split-pane Markdown + clickable `[[Wiki-Links]]`), `MemoryView.tsx`, `SystemView.tsx` (Diagnostics + Live FTS5 Check, Global Shortcut, Watched Folders, Portable Backup Interop, Intelligence & Outbound Audit, honest Phase 2B LAN Sync status).
+  - `tests/tauriSqlDriver.test.ts` — 3/3 passed.
 
-## 5. GitHub Actions Zero-Cost Android APK Build & Galaxy A56 Verification Plan
-Native Android Gradle compilation and ADB deployment cannot run inside this Linux sandbox. A zero-cost CI workflow is configured at `.github/workflows/android-dev-apk.yml` (runs on `ubuntu-latest`, requires zero paid secrets or `EXPO_TOKEN`), paired with `apps/mobile/plugins/withNexusAndroidPackaging.js` to exclude duplicate `META-INF/*` resources from `pdfbox-android`.
+## 4. Verified Checks (Phase 2A Final Gate)
+- [x] `pnpm --filter @nexus/core-schema test` — 6 test files, 20/20 passed.
+- [x] `pnpm --filter @nexus/core-engine test` — 5 test files, 21/21 passed.
+- [x] `pnpm --filter @nexus/ai-core test` — 1 test file, 4/4 passed.
+- [x] `pnpm --filter @nexus/companion test` — 1 test file, 3/3 passed.
+- [x] `pnpm typecheck` — 0 TypeScript errors across all 5 packages (`core-schema`, `core-engine`, `ai-core`, `mobile`, `companion`).
+- [x] `pnpm --filter @nexus/companion build` — Vite `7.3.8` production bundle succeeded (`1793 modules`, `505.07 kB` / `147.50 kB` gzip, 0 errors).
+- [x] `Cargo.toml`, `tauri.conf.json`, `capabilities/default.json`, and `.github/workflows/windows-companion.yml` parsed and syntax-validated.
+- [ ] **Awaiting first `windows-latest` GitHub Actions run:** `cargo` / `rustc` is not installed in this Linux sandbox; `cargo test` and `tauri build` (`.msi` + `.exe`) will execute automatically on `windows-latest` via `.github/workflows/windows-companion.yml`.
 
-1. Build the Development Client APK in GitHub Actions (outputs artifact **`nexus-dev-client-apk`** containing **`nexus-dev-client.apk`**):
-   - Push to GitHub and trigger **Actions -> Android Dev Client APK -> Run workflow** (or push changes to `apps/mobile/app.json`, `apps/mobile/package.json`, `apps/mobile/modules/**`, or `apps/mobile/plugins/**`).
-   - Alternative (EAS): `cd apps/mobile && eas build --platform android --profile development`
-2. Install onto the Galaxy A56 via Wireless ADB:
-   - `adb -s <serial> install -r "<path-to-apk>"`
-   - `adb -s <serial> reverse tcp:8081 tcp:8081`
-   - `cd apps/mobile && npx expo start --dev-client`
-3. Verify on-device:
-   - **System -> Diagnostics:** Confirm SQLite, SQLCipher `ACTIVE`, FTS5 `ENABLED`, Schema `v2`.
-   - **Share Sheet:** Share a URL from Chrome, a PDF from Files, and an image from Gallery -> confirm `Share Capture` opens, saves to Inbox, and detects duplicates on re-share.
-   - **Watched Folders:** Add `Documents` or `Downloads` via SAF -> run **Scan Now** -> search a phrase inside an indexed PDF via the Command Bar -> tap **Open Original File**.
-   - **Quick Settings Tile:** Pull down Quick Settings -> Edit -> add **NEXUS Capture** tile -> tap to open `nexus://command?mode=capture`.
-   - **Portable Backup:** Export `.zip` in `System`, inspect Markdown + `manifest.json`, and verify Restore preview + merge.
-
-## 6. Out of Scope for Phase 1 (Upcoming Phases)
-- **Phase 2:** Windows Tauri v2 companion app & encrypted LAN sync over `change_journal`.
-- **Phase 3:** Local semantic search (`item_embeddings`), AI providers, on-device OCR/ExecuTorch, `ai_memories`.
+## 5. Out of Scope (Upcoming Phases)
+- **Phase 2B:** Encrypted Phone ↔ Laptop LAN Sync (mDNS, QR pairing, Ed25519/TLS 1.3, HLC Change Journal delta exchange, chunked file transfer).
+- **Phase 3B:** Local semantic vector search (`item_embeddings`) & on-device ExecuTorch / OCR.
 - **Phase 4:** `NotificationListenerService` & local rule automations (`automations`, `automation_runs`).

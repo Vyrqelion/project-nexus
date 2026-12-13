@@ -1,0 +1,56 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "NEXUS Companion",
+  "version": "0.1.0",
+  "identifier": "com.nexus.companion",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "NEXUS",
+        "url": "index.html",
+        "width": 1180,
+        "height": 760,
+        "minWidth": 880,
+        "minHeight": 580,
+        "backgroundColor": "#07080B",
+        "visible": true
+      },
+      {
+        "label": "command",
+        "title": "NEXUS Command",
+        "url": "index.html?window=command",
+        "width": 680,
+        "height": 460,
+        "decorations": false,
+        "transparent": false,
+        "backgroundColor": "#0C0E14",
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "center": true,
+        "visible": false
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["msi", "nsis"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico",
+      "icons/icon.png"
+    ]
+  }
+}

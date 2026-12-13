@@ -3,6 +3,7 @@ import {
   slugifyContextName,
   type BuiltInCommandId,
 } from '@nexus/core-engine';
+import type { GroundedWorkflowResult, ProposedAction, ProposedMemory } from '@nexus/ai-core';
 import type { Context, SearchFilters } from '@nexus/core-schema';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react-native';
 import { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   FlatList,
   KeyboardAvoidingView,
   Platform,
@@ -30,6 +32,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { GroundedResultCard } from '../src/components/GroundedResultCard';
 import { ItemTypeIcon } from '../src/components/ItemTypeIcon';
 import { NewContextModal } from '../src/components/NewContextModal';
 import { SnippetText } from '../src/components/SnippetText';
@@ -43,6 +46,7 @@ import {
 import { NexusSaf } from '../modules/nexus-saf/src';
 import { DIAGNOSTICS_QUERY_KEY } from '../src/hooks/useDiagnostics';
 import { nexusQueryKeys } from '../src/hooks/useNexusData';
+import { executeProposedAction, runAskNexus } from '../src/services/aiRuntimeService';
 import { exportPortableBackupZip } from '../src/services/backupService';
 import { scanAllEnabledFolders } from '../src/services/safIndexingService';
 import { useUiStore } from '../src/store/uiStore';
@@ -80,6 +84,9 @@ export default function CommandModalScreen() {
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [showNewContextModal, setShowNewContextModal] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiResult, setAiResult] = useState<GroundedWorkflowResult | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
 
   const { data: contexts = [] } = useContexts();
   const createItem = useCreateItem();
@@ -257,6 +264,14 @@ export default function CommandModalScreen() {
         }
         break;
       }
+      case 'memory': {
+        router.replace('/memory');
+        break;
+      }
+      case 'ai': {
+        router.replace('/(tabs)/system');
+        break;
+      }
       case 'scan': {
         if (!engine) return;
         if (!NexusSaf.isNativeAvailable) {
@@ -300,6 +315,46 @@ export default function CommandModalScreen() {
     router.replace(`/context/${created.id}`);
   };
 
+  const handleRunAskNexus = async () => {
+    if (!engine || parsed.mode !== 'ai_query' || !parsed.question.trim() || aiBusy) return;
+    triggerHapticLight();
+    setAiBusy(true);
+    setAiError(null);
+    try {
+      const res = await runAskNexus(engine, parsed.question);
+      setAiResult(res);
+      triggerHapticSuccess();
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'Unable to run Ask NEXUS');
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const handleApproveAiAction = async (action: ProposedAction) => {
+    if (!engine) return;
+    const msg = await executeProposedAction(engine, action);
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: nexusQueryKeys.all }),
+      queryClient.invalidateQueries({ queryKey: DIAGNOSTICS_QUERY_KEY }),
+    ]);
+    triggerHapticSuccess();
+    setToastMessage(msg);
+  };
+
+  const handleSaveAiMemory = async (mem: ProposedMemory) => {
+    if (!engine) return;
+    await engine.repos.memories.create({
+      content: mem.factText,
+      tier: 'derived',
+      approvalStatus: 'pending',
+      sourceItemIds: mem.sourceItemId ? [mem.sourceItemId] : [],
+    });
+    await queryClient.invalidateQueries({ queryKey: nexusQueryKeys.all });
+    triggerHapticSuccess();
+    setToastMessage('Saved to Derived Memory queue');
+  };
+
   const handleSubmitEditing = () => {
     if (parsed.mode === 'capture') {
       void handleCaptureSubmit(false);
@@ -314,6 +369,8 @@ export default function CommandModalScreen() {
       } else if (parsed.contextQuery.trim()) {
         void handleCreateContextFromQuery();
       }
+    } else if (parsed.mode === 'ai_query') {
+      void handleRunAskNexus();
     } else if (parsed.mode === 'search' && searchResults[0]) {
       addRecentSearch(rawInput);
       router.replace(`/item/${searchResults[0].item.id}`);
@@ -586,17 +643,43 @@ export default function CommandModalScreen() {
               style={styles.resultsList}
               ListHeaderComponent={
                 <View style={styles.aiHeader}>
-                  <View style={styles.offlinePill}>
-                    <Sparkles size={12} color={colors.warning} />
-                    <Text style={styles.offlinePillText}>
-                      Offline Mode — Local AI lands in Phase 3
+                  <Pressable
+                    style={[
+                      styles.capturePrimaryBtn,
+                      { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6 },
+                      (!parsed.question.trim() || aiBusy) && styles.disabledBtn,
+                    ]}
+                    onPress={() => void handleRunAskNexus()}
+                    disabled={!parsed.question.trim() || aiBusy}
+                  >
+                    {aiBusy ? (
+                      <ActivityIndicator size="small" color={colors.textPrimary} />
+                    ) : (
+                      <Sparkles size={14} color={colors.textPrimary} />
+                    )}
+                    <Text style={styles.capturePrimaryText}>
+                      {aiBusy ? 'Synthesizing grounded answer...' : 'Ask NEXUS'}
                     </Text>
-                  </View>
-                  <Text style={styles.aiFallbackCaption}>
-                    {parsed.fallbackKeywords
-                      ? `Showing local FTS5 matches for: ${parsed.fallbackKeywords}`
-                      : 'Type a question to search local notes and items via FTS5.'}
-                  </Text>
+                  </Pressable>
+                  {aiError ? (
+                    <Text style={[styles.aiFallbackCaption, { color: colors.danger }]}>{aiError}</Text>
+                  ) : null}
+                  {aiResult ? (
+                    <View style={{ marginTop: 8 }}>
+                      <GroundedResultCard
+                        result={aiResult}
+                        onPressCitation={(itemId) => router.replace(`/item/${itemId}`)}
+                        onApproveAction={handleApproveAiAction}
+                        onSaveMemory={handleSaveAiMemory}
+                      />
+                    </View>
+                  ) : (
+                    <Text style={styles.aiFallbackCaption}>
+                      {parsed.fallbackKeywords
+                        ? `Press Ask NEXUS or Enter to synthesize, or open matching items below (${parsed.fallbackKeywords})`
+                        : 'Ask a question grounded in your local Vault and approved memories.'}
+                    </Text>
+                  )}
                 </View>
               }
               ListEmptyComponent={

@@ -6,7 +6,9 @@ export type BuiltInCommandId =
   | 'vault'
   | 'diagnostics'
   | 'export'
-  | 'scan';
+  | 'scan'
+  | 'memory'
+  | 'ai';
 
 export interface NexusCommandDefinition {
   id: BuiltInCommandId;
@@ -72,6 +74,20 @@ export const COMMAND_REGISTRY: readonly NexusCommandDefinition[] = [
     label: 'Scan Watched Folders Now',
     description: 'Run an immediate SAF delta scan across enabled watched folders',
     keywords: ['scan', 'saf', 'folder', 'index', 'pdf', 'files', 'sync'],
+  },
+  {
+    id: 'memory',
+    trigger: '/memory',
+    label: 'Personal Memory Manager',
+    description: 'Review, add, approve, or edit explicit and AI-derived memories',
+    keywords: ['memory', 'memories', 'remember', 'facts', 'ai', 'profile'],
+  },
+  {
+    id: 'ai',
+    trigger: '/ai',
+    label: 'Intelligence & AI Settings',
+    description: 'Configure Offline Engine, Gemini BYOK key, and Outbound Privacy Audit',
+    keywords: ['ai', 'intelligence', 'gemini', 'openai', 'model', 'key', 'audit'],
   },
 ] as const;
 

@@ -1,3 +1,4 @@
+import type { GroundedWorkflowResult, ProposedAction, ProposedMemory } from '@nexus/ai-core';
 import type { ItemType } from '@nexus/core-schema';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -6,6 +7,7 @@ import {
   CheckSquare,
   Edit3,
   Plus,
+  Sparkles,
   StickyNote,
   Trash2,
 } from 'lucide-react-native';
@@ -23,7 +25,9 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { GroundedResultCard } from '../../src/components/GroundedResultCard';
 import { ItemTypeIcon } from '../../src/components/ItemTypeIcon';
+import { DIAGNOSTICS_QUERY_KEY } from '../../src/hooks/useDiagnostics';
 import {
   nexusQueryKeys,
   useContextDetail,
@@ -32,6 +36,10 @@ import {
   useLinkItemToContext,
   useUpdateContext,
 } from '../../src/hooks/useNexusData';
+import {
+  executeProposedAction,
+  runSummarizeContext,
+} from '../../src/services/aiRuntimeService';
 import { useNexusStore } from '../../src/store/useNexusStore';
 import { colors, fonts, radii, spacing } from '../../src/theme/tokens';
 import {
@@ -66,9 +74,11 @@ export default function ContextDetailScreen() {
   const [editOpen, setEditOpen] = useState(false);
   const [editName, setEditName] = useState('');
   const [editDescription, setEditDescription] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiResult, setAiResult] = useState<GroundedWorkflowResult | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
   const markedRef = useRef<string | null>(null);
 
-  // Mark context as opened once per visit so it rises in the Now Continue strip
   useEffect(() => {
     if (!engine || !id || !data?.context || markedRef.current === id) return;
     markedRef.current = id;
@@ -102,6 +112,67 @@ export default function ContextDetailScreen() {
     });
     triggerHapticSuccess();
     router.push(`/item/${created.id}`);
+  };
+
+  const handleSummarizeContext = async () => {
+    if (!engine || !context || aiBusy) return;
+    triggerHapticLight();
+    setAiBusy(true);
+    setAiError(null);
+    try {
+      const res = await runSummarizeContext(engine, context.id);
+      setAiResult(res);
+      triggerHapticSuccess();
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'Unable to summarize context');
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const handleSaveSummaryNote = async () => {
+    if (!context || !aiResult) return;
+    const citationsMd =
+      aiResult.response.citedFacts.length > 0
+        ? `\n\n### Citations\n${aiResult.response.citedFacts
+            .map((c) => `- ${c.fact} ([[${c.itemTitle}]])`)
+            .join('\n')}`
+        : '';
+    const created = await createItem.mutateAsync({
+      type: 'note',
+      title: `${context.name} — Summary`,
+      body_md: `${aiResult.response.answer}${citationsMd}`,
+      status: 'active',
+      tags: ['summary'],
+    });
+    await linkItemToContext.mutateAsync({
+      itemId: created.id,
+      contextId: context.id,
+      promoteToActive: false,
+    });
+    triggerHapticSuccess();
+  };
+
+  const handleApproveAction = async (action: ProposedAction) => {
+    if (!engine || !context) return;
+    await executeProposedAction(engine, action, undefined, context.id);
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: nexusQueryKeys.all }),
+      queryClient.invalidateQueries({ queryKey: DIAGNOSTICS_QUERY_KEY }),
+    ]);
+    triggerHapticSuccess();
+  };
+
+  const handleSaveMemory = async (mem: ProposedMemory) => {
+    if (!engine) return;
+    await engine.repos.memories.create({
+      content: mem.factText,
+      tier: 'derived',
+      approvalStatus: 'pending',
+      sourceItemIds: mem.sourceItemId ? [mem.sourceItemId] : [],
+    });
+    await queryClient.invalidateQueries({ queryKey: nexusQueryKeys.all });
+    triggerHapticSuccess();
   };
 
   const handleOpenEdit = () => {
@@ -168,17 +239,17 @@ export default function ContextDetailScreen() {
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       {/* Top Nav Bar */}
       <View style={styles.navBar}>
-        <Pressable onPress={() => router.back()} style={styles.navIconBtn}>
+        <Pressable onPress={() => router.back()} style={styles.navIconBtn} hitSlop={8}>
           <ArrowLeft size={19} color={colors.textPrimary} />
         </Pressable>
         <Text style={styles.navSlug} numberOfLines={1}>
           @{context.slug}
         </Text>
         <View style={styles.navRight}>
-          <Pressable onPress={handleOpenEdit} style={styles.navIconBtn}>
+          <Pressable onPress={handleOpenEdit} style={styles.navIconBtn} hitSlop={8}>
             <Edit3 size={17} color={colors.textSecondary} />
           </Pressable>
-          <Pressable onPress={handleDelete} style={styles.navIconBtn}>
+          <Pressable onPress={handleDelete} style={styles.navIconBtn} hitSlop={8}>
             <Trash2 size={17} color={colors.danger} />
           </Pressable>
         </View>
@@ -187,7 +258,10 @@ export default function ContextDetailScreen() {
       <FlatList
         data={filteredItems}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={[
+          styles.listContent,
+          { paddingBottom: Math.max(insets.bottom, 20) + 28 },
+        ]}
         ListHeaderComponent={
           <View style={styles.headerBlock}>
             <View style={styles.titleRow}>
@@ -202,24 +276,55 @@ export default function ContextDetailScreen() {
               {formatRelativeTime(context.last_opened_at)}
             </Text>
 
-            {/* Inline Quick Create in Context */}
+            {/* Compact Horizontal Action Row */}
             <View style={styles.quickRow}>
               <Pressable
                 style={styles.quickBtn}
                 onPress={() => void handleQuickCreate('note')}
               >
-                <Plus size={14} color={colors.accent} />
-                <StickyNote size={14} color={colors.accent} />
-                <Text style={styles.quickBtnText}>Add Note to @{context.slug}</Text>
+                <Plus size={13} color={colors.accent} />
+                <StickyNote size={13} color={colors.accent} />
+                <Text style={styles.quickBtnText}>Add Note</Text>
               </Pressable>
               <Pressable
                 style={styles.quickBtn}
                 onPress={() => void handleQuickCreate('task')}
               >
-                <CheckSquare size={14} color={colors.success} />
+                <CheckSquare size={13} color={colors.success} />
                 <Text style={styles.quickBtnText}>+ Task</Text>
               </Pressable>
+              <Pressable
+                style={[styles.quickBtn, styles.quickBtnAi, aiBusy && { opacity: 0.6 }]}
+                onPress={() => void handleSummarizeContext()}
+                disabled={aiBusy}
+              >
+                {aiBusy ? (
+                  <ActivityIndicator size="small" color={colors.accent} />
+                ) : (
+                  <Sparkles size={13} color={colors.accent} />
+                )}
+                <Text style={styles.quickBtnText}>
+                  {aiBusy ? 'Summarizing...' : 'Summarize'}
+                </Text>
+              </Pressable>
             </View>
+
+            {aiError ? <Text style={styles.aiErrorText}>{aiError}</Text> : null}
+
+            {aiResult ? (
+              <View style={{ marginTop: 4 }}>
+                <GroundedResultCard
+                  result={aiResult}
+                  onPressCitation={(itemId) => router.push(`/item/${itemId}`)}
+                  onApproveAction={handleApproveAction}
+                  onSaveMemory={handleSaveMemory}
+                  primaryFooterAction={{
+                    label: 'Save Summary Note to Context',
+                    onPress: handleSaveSummaryNote,
+                  }}
+                />
+              </View>
+            ) : null}
 
             {/* Type Filter Strip */}
             <ScrollView
@@ -310,10 +415,7 @@ export default function ContextDetailScreen() {
               <Pressable style={styles.modalCancel} onPress={() => setEditOpen(false)}>
                 <Text style={styles.modalCancelText}>Cancel</Text>
               </Pressable>
-              <Pressable
-                style={styles.modalSave}
-                onPress={() => void handleSaveEdit()}
-              >
+              <Pressable style={styles.modalSave} onPress={() => void handleSaveEdit()}>
                 <Text style={styles.modalSaveText}>Save</Text>
               </Pressable>
             </View>
@@ -325,10 +427,7 @@ export default function ContextDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: colors.canvas,
-  },
+  screen: { flex: 1, backgroundColor: colors.canvas },
   centerScreen: {
     flex: 1,
     backgroundColor: colors.canvas,
@@ -337,11 +436,7 @@ const styles = StyleSheet.create({
     padding: spacing.xl,
     gap: spacing.md,
   },
-  missingTitle: {
-    color: colors.textPrimary,
-    fontSize: 16,
-    fontWeight: '600',
-  },
+  missingTitle: { color: colors.textPrimary, fontSize: 16, fontWeight: '600' },
   backFallbackBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -353,10 +448,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: radii.md,
   },
-  backFallbackText: {
-    color: colors.textPrimary,
-    fontSize: 13.5,
-  },
+  backFallbackText: { color: colors.textPrimary, fontSize: 13.5 },
   navBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -367,7 +459,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
   },
   navIconBtn: {
-    padding: 6,
+    padding: 9,
+    borderRadius: radii.sm,
   },
   navSlug: {
     flex: 1,
@@ -379,12 +472,11 @@ const styles = StyleSheet.create({
   navRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 10,
   },
   listContent: {
     padding: spacing.lg,
     gap: spacing.sm,
-    paddingBottom: 40,
   },
   headerBlock: {
     gap: spacing.sm,
@@ -395,26 +487,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
-  dot: {
-    width: 12,
-    height: 12,
-    borderRadius: radii.pill,
-  },
-  ctxTitle: {
-    color: colors.textPrimary,
-    fontSize: 22,
-    fontWeight: '700',
-  },
-  ctxDesc: {
-    color: colors.textSecondary,
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  ctxMeta: {
-    color: colors.textMuted,
-    fontFamily: fonts.mono,
-    fontSize: 11.5,
-  },
+  dot: { width: 12, height: 12, borderRadius: radii.pill },
+  ctxTitle: { color: colors.textPrimary, fontSize: 22, fontWeight: '700' },
+  ctxDesc: { color: colors.textSecondary, fontSize: 14, lineHeight: 20 },
+  ctxMeta: { color: colors.textMuted, fontFamily: fonts.mono, fontSize: 11.5 },
   quickRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -424,23 +500,28 @@ const styles = StyleSheet.create({
   quickBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
     backgroundColor: colors.surface,
     borderColor: colors.borderStrong,
     borderWidth: 1,
     borderRadius: radii.md,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+  },
+  quickBtnAi: {
+    borderColor: colors.accent,
+    backgroundColor: colors.accentDim,
   },
   quickBtnText: {
     color: colors.textPrimary,
     fontSize: 12.5,
     fontWeight: '500',
   },
-  filterStrip: {
-    gap: spacing.sm,
-    paddingTop: spacing.sm,
+  aiErrorText: {
+    color: colors.danger,
+    fontSize: 12,
   },
+  filterStrip: { gap: spacing.sm, paddingTop: spacing.sm },
   filterChip: {
     paddingHorizontal: 11,
     paddingVertical: 5,
@@ -449,19 +530,9 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     backgroundColor: colors.surface,
   },
-  filterChipActive: {
-    borderColor: colors.accent,
-    backgroundColor: colors.accentDim,
-  },
-  filterChipText: {
-    color: colors.textSecondary,
-    fontFamily: fonts.mono,
-    fontSize: 11.5,
-  },
-  filterChipTextActive: {
-    color: colors.textPrimary,
-    fontWeight: '600',
-  },
+  filterChipActive: { borderColor: colors.accent, backgroundColor: colors.accentDim },
+  filterChipText: { color: colors.textSecondary, fontFamily: fonts.mono, fontSize: 11.5 },
+  filterChipTextActive: { color: colors.textPrimary, fontWeight: '600' },
   emptyBox: {
     backgroundColor: colors.surface,
     borderColor: colors.border,
@@ -469,10 +540,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.md,
     padding: spacing.lg,
   },
-  emptyText: {
-    color: colors.textSecondary,
-    fontSize: 13,
-  },
+  emptyText: { color: colors.textSecondary, fontSize: 13 },
   itemRow: {
     backgroundColor: colors.surface,
     borderColor: colors.border,
@@ -481,30 +549,11 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     gap: 6,
   },
-  rowPressed: {
-    backgroundColor: colors.surfaceElevated,
-  },
-  itemTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  itemTitle: {
-    flex: 1,
-    color: colors.textPrimary,
-    fontSize: 14.5,
-    fontWeight: '600',
-  },
-  itemTime: {
-    color: colors.textMuted,
-    fontFamily: fonts.mono,
-    fontSize: 10.5,
-  },
-  itemPreview: {
-    color: colors.textSecondary,
-    fontSize: 12.5,
-    lineHeight: 18,
-  },
+  rowPressed: { backgroundColor: colors.surfaceElevated },
+  itemTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  itemTitle: { flex: 1, color: colors.textPrimary, fontSize: 14.5, fontWeight: '600' },
+  itemTime: { color: colors.textMuted, fontFamily: fonts.mono, fontSize: 10.5 },
+  itemPreview: { color: colors.textSecondary, fontSize: 12.5, lineHeight: 18 },
   modalBackdrop: {
     flex: 1,
     backgroundColor: colors.backdrop,
@@ -519,11 +568,7 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     gap: spacing.md,
   },
-  modalTitle: {
-    color: colors.textPrimary,
-    fontSize: 16,
-    fontWeight: '600',
-  },
+  modalTitle: { color: colors.textPrimary, fontSize: 16, fontWeight: '600' },
   modalInput: {
     backgroundColor: colors.canvas,
     borderColor: colors.border,
@@ -534,32 +579,15 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
     fontSize: 14,
   },
-  modalMultiline: {
-    minHeight: 72,
-    textAlignVertical: 'top',
-  },
-  modalBtns: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: spacing.sm,
-  },
-  modalCancel: {
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-  },
-  modalCancelText: {
-    color: colors.textSecondary,
-    fontSize: 13.5,
-  },
+  modalMultiline: { minHeight: 72, textAlignVertical: 'top' },
+  modalBtns: { flexDirection: 'row', justifyContent: 'flex-end', gap: spacing.sm },
+  modalCancel: { paddingHorizontal: 14, paddingVertical: 9 },
+  modalCancelText: { color: colors.textSecondary, fontSize: 13.5 },
   modalSave: {
     backgroundColor: colors.accent,
     paddingHorizontal: 16,
     paddingVertical: 9,
     borderRadius: radii.md,
   },
-  modalSaveText: {
-    color: colors.textPrimary,
-    fontSize: 13.5,
-    fontWeight: '600',
-  },
+  modalSaveText: { color: colors.textPrimary, fontSize: 13.5, fontWeight: '600' },
 });

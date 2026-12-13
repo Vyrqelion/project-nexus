@@ -1,5 +1,6 @@
+import type { GroundedWorkflowResult, ProposedAction, ProposedMemory } from '@nexus/ai-core';
 import type { Context, Edge, ItemAttachment, ItemStatus } from '@nexus/core-schema';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Sharing from 'expo-sharing';
 import { NexusSaf } from '../../modules/nexus-saf/src';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -15,6 +16,7 @@ import {
   Pencil,
   Pin,
   Plus,
+  Sparkles,
   Square,
   AlertTriangle,
   ExternalLink,
@@ -38,8 +40,11 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ContextPickerModal } from '../../src/components/ContextPickerModal';
+import { GroundedResultCard } from '../../src/components/GroundedResultCard';
 import { ItemTypeIcon } from '../../src/components/ItemTypeIcon';
+import { DIAGNOSTICS_QUERY_KEY } from '../../src/hooks/useDiagnostics';
 import {
+  nexusQueryKeys,
   useAddTag,
   useCreateItem,
   useDeleteItem,
@@ -52,6 +57,7 @@ import {
   useUnlinkItemFromContext,
   useUpdateItem,
 } from '../../src/hooks/useNexusData';
+import { executeProposedAction, runExtractTasksAndTags, runSummarizeItem } from '../../src/services/aiRuntimeService';
 import { useNexusStore } from '../../src/store/useNexusStore';
 import { colors, fonts, radii, spacing } from '../../src/theme/tokens';
 import {
@@ -156,6 +162,7 @@ export default function ItemDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const queryClient = useQueryClient();
   const engine = useNexusStore((s) => s.engine);
 
   const detailQuery = useItemDetail(id);
@@ -204,6 +211,9 @@ export default function ItemDetailScreen() {
   const [connectionsOpen, setConnectionsOpen] = useState(false);
   const [showContextPicker, setShowContextPicker] = useState(false);
   const [addingTag, setAddingTag] = useState(false);
+  const [aiBusy, setAiBusy] = useState<'summarize' | 'extract' | null>(null);
+  const [aiResult, setAiResult] = useState<GroundedWorkflowResult | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
   const [newTagText, setNewTagText] = useState('');
 
   // Keep latest values in refs so unmount flush never loses edits
@@ -395,6 +405,70 @@ export default function ItemDetailScreen() {
       contextId: ctx.id,
       promoteToActive: false,
     });
+    triggerHapticSuccess();
+  };
+
+  const handleRunItemSummarize = async () => {
+    if (!engine || !item || aiBusy) return;
+    await flushSave();
+    triggerHapticLight();
+    setAiBusy('summarize');
+    setAiError(null);
+    try {
+      const res = await runSummarizeItem(engine, item.id);
+      setAiResult(res);
+      triggerHapticSuccess();
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'Unable to summarize item');
+    } finally {
+      setAiBusy(null);
+    }
+  };
+
+  const handleRunItemExtract = async () => {
+    if (!engine || !item || aiBusy) return;
+    await flushSave();
+    triggerHapticLight();
+    setAiBusy('extract');
+    setAiError(null);
+    try {
+      const res = await runExtractTasksAndTags(engine, item.id);
+      setAiResult(res);
+      triggerHapticSuccess();
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'Unable to extract tasks and tags');
+    } finally {
+      setAiBusy(null);
+    }
+  };
+
+  const handleAppendSummaryToNote = async () => {
+    if (!aiResult) return;
+    const summaryBlock = `\n\n## Summary\n${aiResult.response.answer}`;
+    handleBodyChange(`${bodyRef.current.trimEnd()}${summaryBlock}`);
+    await flushSave();
+    triggerHapticSuccess();
+  };
+
+  const handleApproveItemAction = async (action: ProposedAction) => {
+    if (!engine || !item) return;
+    await executeProposedAction(engine, action, item.id);
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: nexusQueryKeys.all }),
+      queryClient.invalidateQueries({ queryKey: DIAGNOSTICS_QUERY_KEY }),
+    ]);
+    triggerHapticSuccess();
+  };
+
+  const handleSaveItemMemory = async (mem: ProposedMemory) => {
+    if (!engine || !item) return;
+    await engine.repos.memories.create({
+      content: mem.factText,
+      tier: 'derived',
+      approvalStatus: 'pending',
+      sourceItemIds: [item.id],
+    });
+    await queryClient.invalidateQueries({ queryKey: nexusQueryKeys.all });
     triggerHapticSuccess();
   };
 
@@ -612,6 +686,56 @@ export default function ItemDetailScreen() {
               <Text style={styles.addChipText}>Add Tag</Text>
             </Pressable>
           )}
+        </View>
+
+        {/* Compact Intelligence Bar (Phase 3A) */}
+        <View style={{ gap: 8 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <Pressable
+              style={[styles.metaBtn, { borderColor: colors.accent, backgroundColor: colors.accentDim }]}
+              onPress={() => void handleRunItemSummarize()}
+              disabled={aiBusy !== null}
+            >
+              {aiBusy === 'summarize' ? (
+                <ActivityIndicator size="small" color={colors.accent} />
+              ) : (
+                <Sparkles size={13} color={colors.accent} />
+              )}
+              <Text style={[styles.metaBtnText, { color: colors.textPrimary }]}>
+                {aiBusy === 'summarize' ? 'Summarizing...' : 'Summarize'}
+              </Text>
+            </Pressable>
+            <Pressable
+              style={[styles.metaBtn, { borderColor: colors.borderStrong }]}
+              onPress={() => void handleRunItemExtract()}
+              disabled={aiBusy !== null}
+            >
+              {aiBusy === 'extract' ? (
+                <ActivityIndicator size="small" color={colors.accent} />
+              ) : (
+                <CheckSquare size={13} color={colors.success} />
+              )}
+              <Text style={[styles.metaBtnText, { color: colors.textPrimary }]}>
+                {aiBusy === 'extract' ? 'Extracting...' : 'Extract Tasks & Tags'}
+              </Text>
+            </Pressable>
+          </View>
+          {aiError ? <Text style={{ color: colors.danger, fontSize: 12 }}>{aiError}</Text> : null}
+          {aiResult ? (
+            <GroundedResultCard
+              result={aiResult}
+              onPressCitation={(targetId) => {
+                if (targetId !== item.id) router.push(`/item/${targetId}`);
+              }}
+              onApproveAction={handleApproveItemAction}
+              onSaveMemory={handleSaveItemMemory}
+              primaryFooterAction={
+                aiResult.taskType === 'summarize_item'
+                  ? { label: 'Append Summary to Note', onPress: handleAppendSummaryToNote }
+                  : undefined
+              }
+            />
+          ) : null}
         </View>
 
         {/* Editable Title */}

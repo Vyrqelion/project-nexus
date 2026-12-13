@@ -10,6 +10,7 @@ export const theme = {
   borderStrong: colors.borderStrong,
   textPrimary: colors.textPrimary,
   textSecondary: colors.textSecondary,
+  textMuted: colors.textMuted,
   accent: colors.accent,
   accentDim: colors.accentDim,
   success: colors.success,

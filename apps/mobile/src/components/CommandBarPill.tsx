@@ -1,13 +1,19 @@
 import { useRouter } from 'expo-router';
 import { Plus, Search } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUiStore } from '../store/uiStore';
 import { colors, fonts, radii, spacing } from '../theme/tokens';
 import { triggerHapticLight } from '../utils/formatters';
 
-export function CommandBarPill() {
+export function CommandBarPill({ insideTabScene = true }: { insideTabScene?: boolean }) {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const setCommandInitialPrefix = useUiStore((s) => s.setCommandInitialPrefix);
+
+  // Inside tab screens, the scene ends right above the tab bar; sit 12px cleanly above it.
+  // Outside tab screens, clear the system bottom inset as well.
+  const bottomOffset = insideTabScene ? 12 : Math.max(insets.bottom, 10) + 12;
 
   const openCommand = (prefix: string) => {
     triggerHapticLight();
@@ -16,7 +22,7 @@ export function CommandBarPill() {
   };
 
   return (
-    <View style={styles.wrapper} pointerEvents="box-none">
+    <View style={[styles.wrapper, { bottom: bottomOffset }]} pointerEvents="box-none">
       <View style={styles.pillContainer}>
         <Pressable
           style={({ pressed }) => [styles.mainArea, pressed && styles.pressed]}
@@ -26,7 +32,7 @@ export function CommandBarPill() {
         >
           <Search size={15} color={colors.accent} strokeWidth={2} />
           <Text style={styles.placeholder} numberOfLines={1}>
-            Search, + capture, @ context, / run...
+            Search, + capture, @ context, ? ask...
           </Text>
         </Pressable>
 
@@ -50,7 +56,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: spacing.lg,
     right: spacing.lg,
-    bottom: spacing.md,
   },
   pillContainer: {
     flexDirection: 'row',

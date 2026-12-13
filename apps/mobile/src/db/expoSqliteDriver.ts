@@ -14,7 +14,7 @@ function toBindParams(params: readonly SqlValue[] = []): SQLiteBindValue[] {
 }
 
 /**
- * Transaction-scoped NexusSqlDriver wrapping an active expo-sqlite exclusive transaction.
+ * Transaction-scoped NexusSqlDriver wrapping the keyed expo-sqlite connection.
  * Nested `withTransaction` calls use SQLite SAVEPOINTs to avoid nested BEGIN TRANSACTION errors.
  */
 class ScopedExpoTransactionDriver implements NexusSqlDriver {
@@ -67,8 +67,14 @@ class ScopedExpoTransactionDriver implements NexusSqlDriver {
 
 /**
  * Production NexusSqlDriver backed by `expo-sqlite` async API.
+ *
+ * Uses a serialized transaction queue on the already-keyed SQLite connection instead of
+ * `withExclusiveTransactionAsync`, which opens an unkeyed second connection that fails
+ * under SQLCipher encryption.
  */
 export class ExpoSqliteDriver implements NexusSqlDriver {
+  private txChain: Promise<void> = Promise.resolve();
+
   constructor(private readonly db: SQLite.SQLiteDatabase) {}
 
   async exec(sql: string): Promise<void> {
@@ -99,12 +105,29 @@ export class ExpoSqliteDriver implements NexusSqlDriver {
   }
 
   async withTransaction<T>(fn: (tx: NexusSqlDriver) => Promise<T>): Promise<T> {
-    let result!: T;
-    await this.db.withExclusiveTransactionAsync(async (txn) => {
-      const scoped = new ScopedExpoTransactionDriver(txn);
-      result = await fn(scoped);
-    });
-    return result;
+    const run = async (): Promise<T> => {
+      const scoped = new ScopedExpoTransactionDriver(this.db);
+      await this.db.execAsync('BEGIN IMMEDIATE;');
+      try {
+        const result = await fn(scoped);
+        await this.db.execAsync('COMMIT;');
+        return result;
+      } catch (error) {
+        try {
+          await this.db.execAsync('ROLLBACK;');
+        } catch {
+          // SQLite may have already rolled back; preserve original error
+        }
+        throw error;
+      }
+    };
+
+    const next = this.txChain.then(run, run);
+    this.txChain = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
   }
 }
 

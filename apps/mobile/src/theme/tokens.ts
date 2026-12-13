@@ -55,5 +55,5 @@ export const CONTEXT_COLOR_PALETTE = [
   '#14B8A6',
 ] as const;
 
-/** Bottom list padding so scrollable content never hides behind the floating Command Bar pill. */
-export const COMMAND_BAR_CLEARANCE = 92;
+/** Bottom list padding so scrollable content clears the floating Command Bar pill on edge-to-edge Android. */
+export const COMMAND_BAR_CLEARANCE = 152;

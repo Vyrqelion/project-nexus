@@ -3,6 +3,7 @@ import {
   ALL_MIGRATIONS,
   getCurrentSchemaVersion,
   migration0001Initial,
+  migration0002WatchedFolders,
   runMigrations,
 } from '../src/index';
 import { NodeSqliteDriver } from './nodeSqliteDriver';
@@ -18,22 +19,22 @@ describe('SQLite Migrations & Schema Verification', () => {
     driver.close();
   });
 
-  it('applies all migrations (v1 + v2), creates all 15 tables + items_fts, and is idempotent', async () => {
+  it('applies all migrations (v1 + v2 + v3), creates all 16 tables + items_fts, and is idempotent', async () => {
     const first = await runMigrations(driver);
-    expect(first.currentVersion).toBe(2);
-    expect(first.appliedVersions).toEqual([1, 2]);
+    expect(first.currentVersion).toBe(3);
+    expect(first.appliedVersions).toEqual([1, 2, 3]);
 
     // Second run must be a no-op
     const second = await runMigrations(driver);
-    expect(second.currentVersion).toBe(2);
+    expect(second.currentVersion).toBe(3);
     expect(second.appliedVersions).toEqual([]);
-    expect(await getCurrentSchemaVersion(driver)).toBe(2);
+    expect(await getCurrentSchemaVersion(driver)).toBe(3);
 
     // Foreign keys pragma must be ON
     const fkRow = await driver.getFirst<{ foreign_keys: number }>('PRAGMA foreign_keys');
     expect(Number(fkRow?.foreign_keys)).toBe(1);
 
-    // Verify all 15 regular tables exist (14 from v1 + watched_folders from v2)
+    // Verify all 16 regular tables exist (14 from v1 + watched_folders from v2 + ai_audit_log from v3)
     const tableRows = await driver.getAll<{ name: string }>(
       `SELECT name FROM sqlite_master
        WHERE type = 'table'
@@ -46,6 +47,7 @@ describe('SQLite Migrations & Schema Verification', () => {
     const expectedTables = [
       '_migrations',
       'activity_log',
+      'ai_audit_log',
       'ai_memories',
       'automation_runs',
       'automations',
@@ -62,7 +64,7 @@ describe('SQLite Migrations & Schema Verification', () => {
     ];
 
     expect(tableNames).toEqual(expectedTables);
-    expect(tableNames).toHaveLength(15);
+    expect(tableNames).toHaveLength(16);
 
     // Verify items_fts virtual table exists
     const ftsRow = await driver.getFirst<{ name: string; sql: string }>(
@@ -73,22 +75,30 @@ describe('SQLite Migrations & Schema Verification', () => {
     expect(ftsRow?.sql.toLowerCase()).toContain('porter unicode61');
   });
 
-  it('upgrades cleanly and idempotently from v1 (0001_initial) to v2 (0002_watched_folders)', async () => {
-    const v1 = await runMigrations(driver, [migration0001Initial]);
-    expect(v1.currentVersion).toBe(1);
-    expect(v1.appliedVersions).toEqual([1]);
+  it('upgrades cleanly and idempotently from v2 to v3', async () => {
+    const v2 = await runMigrations(driver, [migration0001Initial, migration0002WatchedFolders]);
+    expect(v2.currentVersion).toBe(2);
+    expect(v2.appliedVersions).toEqual([1, 2]);
 
     const upgraded = await runMigrations(driver, ALL_MIGRATIONS);
-    expect(upgraded.currentVersion).toBe(2);
-    expect(upgraded.appliedVersions).toEqual([2]);
+    expect(upgraded.currentVersion).toBe(3);
+    expect(upgraded.appliedVersions).toEqual([3]);
 
     const rerun = await runMigrations(driver, ALL_MIGRATIONS);
     expect(rerun.appliedVersions).toEqual([]);
 
-    // Confirm item_attachments gained saf_last_modified and watched_folder_id
-    const cols = await driver.getAll<{ name: string }>('PRAGMA table_info(item_attachments)');
-    const colNames = cols.map((c) => c.name);
-    expect(colNames).toContain('saf_last_modified');
-    expect(colNames).toContain('watched_folder_id');
+    // Confirm ai_memories gained tier and approval_status
+    const memCols = await driver.getAll<{ name: string }>('PRAGMA table_info(ai_memories)');
+    const memColNames = memCols.map((c) => c.name);
+    expect(memColNames).toContain('tier');
+    expect(memColNames).toContain('approval_status');
+
+    // Confirm ai_audit_log columns
+    const auditCols = await driver.getAll<{ name: string }>('PRAGMA table_info(ai_audit_log)');
+    const auditColNames = auditCols.map((c) => c.name);
+    expect(auditColNames).toContain('provider');
+    expect(auditColNames).toContain('sent_item_ids_json');
+    expect(auditColNames).toContain('sent_char_count');
+    expect(auditColNames).toContain('latency_ms');
   });
 });

@@ -48,6 +48,27 @@ export type AutomationRunStatus = (typeof AUTOMATION_RUN_STATUSES)[number];
 export const DEVICE_PLATFORMS = ['android', 'windows', 'macos', 'linux', 'ios'] as const;
 export type DevicePlatform = (typeof DEVICE_PLATFORMS)[number];
 
+export const MEMORY_TIERS = ['explicit', 'derived'] as const;
+export type MemoryTier = (typeof MEMORY_TIERS)[number];
+
+export const MEMORY_APPROVAL_STATUSES = ['approved', 'pending', 'rejected'] as const;
+export type MemoryApprovalStatus = (typeof MEMORY_APPROVAL_STATUSES)[number];
+
+export const AI_PROVIDER_IDS = ['offline', 'gemini', 'openai_compatible'] as const;
+export type AiProviderId = (typeof AI_PROVIDER_IDS)[number];
+
+export const AI_TASK_TYPES = [
+  'ask',
+  'summarize_item',
+  'summarize_context',
+  'extract_tasks',
+  'suggest_tags',
+] as const;
+export type AiTaskType = (typeof AI_TASK_TYPES)[number];
+
+export const AI_AUDIT_STATUSES = ['success', 'error', 'blocked_offline'] as const;
+export type AiAuditStatus = (typeof AI_AUDIT_STATUSES)[number];
+
 export interface Item {
   id: string;
   type: ItemType;
@@ -194,12 +215,59 @@ export interface AiMemory {
   id: string;
   category: string;
   content: string;
+  tier: MemoryTier;
+  approval_status: MemoryApprovalStatus;
   confidence: number;
   source_item_ids_json: string;
   pinned: boolean;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
+}
+
+export interface CreateMemoryInput {
+  id?: string;
+  category?: string;
+  content: string;
+  tier?: MemoryTier;
+  approvalStatus?: MemoryApprovalStatus;
+  confidence?: number;
+  sourceItemIds?: string[];
+  pinned?: boolean;
+}
+
+export interface ListMemoriesFilter {
+  tier?: MemoryTier;
+  approvalStatus?: MemoryApprovalStatus;
+  includeDeleted?: boolean;
+  limit?: number;
+}
+
+export interface AiAuditLogEntry {
+  id: string;
+  provider: AiProviderId;
+  model_id: string;
+  task_type: AiTaskType;
+  prompt_preview: string;
+  sent_item_ids_json: string;
+  sent_char_count: number;
+  status: AiAuditStatus;
+  error_text: string | null;
+  latency_ms: number;
+  created_at: string;
+}
+
+export interface RecordAiAuditInput {
+  id?: string;
+  provider: AiProviderId;
+  model_id: string;
+  task_type: AiTaskType;
+  prompt_preview: string;
+  sent_item_ids: string[];
+  sent_char_count: number;
+  status: AiAuditStatus;
+  error_text?: string | null;
+  latency_ms: number;
 }
 
 export interface Automation {

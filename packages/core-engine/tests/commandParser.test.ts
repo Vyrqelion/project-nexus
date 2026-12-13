@@ -114,4 +114,18 @@ describe('Command Bar Parser', () => {
     expect(findCommandByName('diagnostics')?.id).toBe('diagnostics');
     expect(matchCommands('fts5').map((c) => c.id)).toContain('diagnostics');
   });
+
+  it('resolves Phase 3A /memory and /ai commands in CommandRegistry', () => {
+    const mem = parseCommandInput('/memory');
+    expect(mem.mode).toBe('command');
+    if (mem.mode === 'command') {
+      expect(mem.exactMatch?.id).toBe('memory');
+    }
+
+    const ai = parseCommandInput('/ai');
+    expect(ai.mode).toBe('command');
+    if (ai.mode === 'command') {
+      expect(ai.exactMatch?.id).toBe('ai');
+    }
+  });
 });

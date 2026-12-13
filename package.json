@@ -12,6 +12,9 @@
     "test": "pnpm -r test",
     "test:schema": "pnpm --filter @nexus/core-schema test",
     "mobile:start": "pnpm --filter @nexus/mobile start",
+    "companion:dev": "pnpm --filter @nexus/companion dev",
+    "companion:tauri:dev": "pnpm --filter @nexus/companion tauri dev",
+    "companion:build": "pnpm --filter @nexus/companion build",
     "lint": "pnpm -r lint"
   },
   "pnpm": {

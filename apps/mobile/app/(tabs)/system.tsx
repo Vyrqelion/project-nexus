@@ -21,7 +21,9 @@ import {
   View,
 } from 'react-native';
 import { NexusSaf } from '../../modules/nexus-saf/src';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CommandBarPill } from '../../src/components/CommandBarPill';
+import { IntelligenceSettingsCard } from '../../src/components/IntelligenceSettingsCard';
 import { DIAGNOSTICS_QUERY_KEY, useDiagnostics } from '../../src/hooks/useDiagnostics';
 import { nexusQueryKeys, useContexts } from '../../src/hooks/useNexusData';
 import {
@@ -106,6 +108,7 @@ function TelemetryRow({
 }
 
 export default function SystemScreen() {
+  const insets = useSafeAreaInsets();
   const engine = useNexusStore((s) => s.engine);
   const queryClient = useQueryClient();
   const { data, isLoading, refetch } = useDiagnostics();
@@ -387,7 +390,7 @@ export default function SystemScreen() {
     <View style={styles.screen}>
       <ScrollView
         style={styles.container}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, { paddingBottom: COMMAND_BAR_CLEARANCE + insets.bottom }]}
         showsVerticalScrollIndicator={false}
       >
         {/* 1. Core Engine Diagnostics (Phase 1A preserved) */}
@@ -431,6 +434,9 @@ export default function SystemScreen() {
           )}
         </View>
 
+        {/* 1B. Intelligence, Personal Memory & Outbound Audit (Phase 3A) */}
+        <IntelligenceSettingsCard />
+
         {/* 2. Watched Folders & SAF File Indexing (Phase 1C) */}
         <View style={styles.card}>
           <View style={styles.cardHeader}>
@@ -457,8 +463,7 @@ export default function SystemScreen() {
             <View style={styles.warningBox}>
               <AlertTriangle size={15} color={theme.warning} />
               <Text style={styles.warningText}>
-                Native Dev Client APK required for Android SAF folder access, PDFBox extraction,
-                and the Quick Settings capture tile.
+                The installed APK predates or lacks the compiled NexusSaf module. One Dev Client APK rebuild unlocks Android SAF folder access, PDFBox extraction, and the Quick Settings capture tile.
               </Text>
             </View>
           ) : null}

@@ -10,6 +10,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CommandBarPill } from '../../src/components/CommandBarPill';
 import { ItemTypeIcon } from '../../src/components/ItemTypeIcon';
 import { NewContextModal } from '../../src/components/NewContextModal';
@@ -44,6 +45,7 @@ const LIBRARY_FILTERS: readonly { id: LibraryFilter; label: string }[] = [
 
 export default function VaultScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const segment = useUiStore((s) => s.vaultSegment);
   const setSegment = useUiStore((s) => s.setVaultSegment);
   const libraryFilter = useUiStore((s) => s.libraryFilter);
@@ -140,7 +142,7 @@ export default function VaultScreen() {
         <FlatList
           data={contexts}
           keyExtractor={(c) => c.id}
-          contentContainerStyle={styles.listContent}
+          contentContainerStyle={[styles.listContent, { paddingBottom: COMMAND_BAR_CLEARANCE + insets.bottom }]}
           ListEmptyComponent={
             <View style={styles.emptyCard}>
               <Text style={styles.emptyTitle}>No Contexts Yet</Text>
@@ -214,7 +216,7 @@ export default function VaultScreen() {
           <FlatList
             data={items}
             keyExtractor={(item) => item.id}
-            contentContainerStyle={styles.listContent}
+            contentContainerStyle={[styles.listContent, { paddingBottom: COMMAND_BAR_CLEARANCE + insets.bottom }]}
             ListEmptyComponent={
               <View style={styles.emptyCard}>
                 <Text style={styles.emptyTitle}>No Items Match Filter</Text>
